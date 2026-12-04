@@ -455,7 +455,7 @@ class BiomechanicalFeatureExtractor:
         def _is_aligned(dim_idx: int, obs_val: float, default_ok: bool) -> bool:
             if self.calibration_loaded:
                 z = abs(obs_val - float(self.human_coupling_mean[dim_idx])) / max(float(self.human_coupling_std[dim_idx]), 1e-3)
-                return z <= 2.0
+                return z <= 1.20
             return default_ok
 
         exp_means = self.human_coupling_mean if self.calibration_loaded else self.HUMAN_COUPLING_MEAN

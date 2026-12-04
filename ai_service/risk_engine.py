@@ -226,6 +226,12 @@ class RiskEngine:
             if matrix_note:
                 contributing_factors.append(matrix_note)
 
+        if not contributing_factors and base_action == "ALLOW":
+            contributing_factors.append(
+                f"Acoustic patterns (Spoof Prob: {r_v:.2f}), vocal-tract coupling (BAFV: {p_pcta:.2f}), "
+                f"and transaction exposure fall within normal human parameters."
+            )
+
         return RiskDecisionOutput(
             raw_transaction_risk=round(r_t, 4),
             channel_confidence=round(c, 4),
@@ -237,6 +243,7 @@ class RiskEngine:
             low_confidence_guard_active=guard_active,
             challenge_matrix_applied=matrix_note,
             probabilistic_disclaimer=(
-                "HOLD FOR REVIEW is an advisory recommendation for a human fraud analyst, never an automated block."
+                "Advisory decision support only: ALLOW, VERIFY, and HOLD FOR REVIEW are probabilistic signals "
+                "for a human fraud analyst, never an automated account block."
             ),
         )
