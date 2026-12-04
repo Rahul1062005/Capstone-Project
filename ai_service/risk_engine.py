@@ -64,7 +64,7 @@ class RiskEngine:
     """Deterministic and Explainable Dynamic Risk Fusion Engine (DRFE)."""
 
     # Default calibrated coefficients (Scope Section 7 & 9)
-    B0 = -1.2  # Base bias
+    B0 = -1.8  # Base bias
     B1 = 2.4   # Weight for raw voice spoof score (R_v)
     B2 = 1.1   # Weight for PCVS physiological coupled-trajectory anomaly (P_pcta)
     B3 = 0.8   # Weight for speaker consistency risk (R_s)

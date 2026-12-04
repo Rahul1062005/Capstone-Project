@@ -56,7 +56,7 @@ def calibrate_from_directories(
         raise ValueError(f"Need at least 2 audio files in {bonafide_dir}; found {len(bonafide_files)}.")
 
     coupling_vectors: List[np.ndarray] = []
-    human_obs_vectors: List[np.ndarray] = []
+    cached_bonafide: List[np.ndarray] = []
 
     for audio_path in bonafide_files:
         try:
@@ -66,26 +66,37 @@ def calibrate_from_directories(
             trajectories = bafv.extract_frame_trajectories(waveform)
             coupling_vec, _ = bafv.compute_coupling_vector(trajectories)
             coupling_vectors.append(coupling_vec)
-
-            profile = bafv.compute_bafv_profile(waveform)
-            pred = detector.predict(waveform)
-            obs = OpenSetGeneratorDetector.build_observation_vector(
-                spoof_prob=pred["scores"]["spoof_probability"],
-                pcvs_score=profile["bafv_anomaly_score"],
-                mahalanobis_dist=profile["pcta_engine"]["mahalanobis_distance"],
-                jitter_percent=profile["pitch_f0"]["jitter_percent"],
-                shimmer_percent=profile["voice_quality"]["shimmer_percent"],
-            )
-            human_obs_vectors.append(obs)
+            cached_bonafide.append(waveform)
         except AudioProcessingError:
             continue
 
-    if not coupling_vectors or not human_obs_vectors:
+    if not coupling_vectors:
         raise ValueError("No valid audio samples could be processed for calibration.")
 
     coupling_mat = np.vstack(coupling_vectors)
     coupling_mean = np.mean(coupling_mat, axis=0)
     coupling_std = np.maximum(np.std(coupling_mat, axis=0), 1e-3)
+
+    # Apply empirical coupling stats before building open-set manifold observations
+    bafv.human_coupling_mean = coupling_mean.copy()
+    bafv.human_coupling_std = coupling_std.copy()
+    bafv.calibration_loaded = True
+
+    human_obs_vectors: List[np.ndarray] = []
+    for waveform in cached_bonafide:
+        profile = bafv.compute_bafv_profile(waveform)
+        pred = detector.predict(waveform)
+        obs = OpenSetGeneratorDetector.build_observation_vector(
+            spoof_prob=pred["scores"]["spoof_probability"],
+            pcvs_score=profile["bafv_anomaly_score"],
+            mahalanobis_dist=profile["pcta_engine"]["mahalanobis_distance"],
+            jitter_percent=profile["pitch_f0"]["jitter_percent"],
+            shimmer_percent=profile["voice_quality"]["shimmer_percent"],
+        )
+        human_obs_vectors.append(obs)
+
+    if not human_obs_vectors:
+        raise ValueError("No valid audio samples could be processed for calibration.")
 
     human_mat = np.vstack(human_obs_vectors)
     human_centroid = np.mean(human_mat, axis=0)

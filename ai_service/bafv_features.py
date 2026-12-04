@@ -323,7 +323,13 @@ class BiomechanicalFeatureExtractor:
 
         return float(np.clip(best_corr, -1.0, 1.0)), best_lag
 
-    def compute_ptva(self, f1_traj: np.ndarray, f2_traj: np.ndarray, hop_sec: float = 0.010) -> Dict[str, Any]:
+    def compute_ptva(
+        self,
+        f1_traj: np.ndarray,
+        f2_traj: np.ndarray,
+        hop_sec: float = 0.010,
+        f0_traj: Optional[np.ndarray] = None,
+    ) -> Dict[str, Any]:
         """Compute Phoneme Transition Velocity Anomaly (PTVA) against biomechanical speed limits."""
         if len(f1_traj) < 2 or len(f2_traj) < 2:
             return {
@@ -333,12 +339,25 @@ class BiomechanicalFeatureExtractor:
                 "speed_limit_violation": False,
             }
 
-        # Formant velocities in Hz / second
-        v1 = np.abs(np.diff(f1_traj)) / hop_sec
-        v2 = np.abs(np.diff(f2_traj)) / hop_sec
+        # Smooth single-frame LPC root-order swaps with a 3-frame median filter
+        f1_smooth = signal.medfilt(f1_traj, kernel_size=3) if len(f1_traj) >= 3 else f1_traj
+        f2_smooth = signal.medfilt(f2_traj, kernel_size=3) if len(f2_traj) >= 3 else f2_traj
 
-        max_v1 = float(np.max(v1)) if len(v1) > 0 else 0.0
-        max_v2 = float(np.max(v2)) if len(v2) > 0 else 0.0
+        v1_all = np.abs(np.diff(f1_smooth)) / hop_sec
+        v2_all = np.abs(np.diff(f2_smooth)) / hop_sec
+
+        # Measure articulatory transitions only across consecutive voiced frames when f0_traj is available
+        if f0_traj is not None and len(f0_traj) == len(f1_traj):
+            voiced = f0_traj > 65.0
+            both_voiced = voiced[:-1] & voiced[1:]
+            v1 = v1_all[both_voiced] if np.any(both_voiced) else v1_all
+            v2 = v2_all[both_voiced] if np.any(both_voiced) else v2_all
+        else:
+            v1, v2 = v1_all, v2_all
+
+        # Use median voiced velocity to ignore isolated LPC pole swaps while catching sustained splicing
+        max_v1 = float(np.median(v1)) if len(v1) > 0 else 0.0
+        max_v2 = float(np.median(v2)) if len(v2) > 0 else 0.0
 
         # Check biomechanical violations:
         # Exceeding physical muscle limits indicates vocoder synthesis splicing or pitch-shifting discontinuity
@@ -433,13 +452,20 @@ class BiomechanicalFeatureExtractor:
         pcvs_score = round(float(np.clip(pcvs_score, 0.05, 0.95)), 3)
 
         # 3. Trajectory Pair Diagnostics (Scope Section 10 Heat-Map)
+        def _is_aligned(dim_idx: int, obs_val: float, default_ok: bool) -> bool:
+            if self.calibration_loaded:
+                z = abs(obs_val - float(self.human_coupling_mean[dim_idx])) / max(float(self.human_coupling_std[dim_idx]), 1e-3)
+                return z <= 2.0
+            return default_ok
+
+        exp_means = self.human_coupling_mean if self.calibration_loaded else self.HUMAN_COUPLING_MEAN
         pairs_diagnostic = [
             {
                 "pair": "F0 ↔ F1",
                 "name": "Glottal / Pharyngeal Coupling",
                 "observed_corr": round(float(c_f0_f1), 3),
-                "expected_mean": 0.82,
-                "status": "ALIGNED" if abs(c_f0_f1) >= 0.45 else "DEVIATION",
+                "expected_mean": round(float(exp_means[0]), 3),
+                "status": "ALIGNED" if _is_aligned(0, abs(c_f0_f1), abs(c_f0_f1) >= 0.45) else "DEVIATION",
                 "normal_desc": f"Natural Glottal Coupling (r = {c_f0_f1:.2f})",
                 "spoof_desc": f"Uncoupled Glottal-Pharyngeal (r = {c_f0_f1:.2f})",
             },
@@ -447,8 +473,8 @@ class BiomechanicalFeatureExtractor:
                 "pair": "F1 ↔ F2",
                 "name": "Tongue Height / Backness Transition",
                 "observed_corr": round(float(c_f1_f2), 3),
-                "expected_mean": 0.78,
-                "status": "ALIGNED" if abs(c_f1_f2) >= 0.40 else "DEVIATION",
+                "expected_mean": round(float(exp_means[1]), 3),
+                "status": "ALIGNED" if _is_aligned(1, abs(c_f1_f2), abs(c_f1_f2) >= 0.40) else "DEVIATION",
                 "normal_desc": f"Physiological Trajectory (r = {c_f1_f2:.2f})",
                 "spoof_desc": f"Lag Anomaly / Disconnected (r = {c_f1_f2:.2f})",
             },
@@ -456,8 +482,8 @@ class BiomechanicalFeatureExtractor:
                 "pair": "F2 ↔ F3",
                 "name": "Oral / Retroflex Resonator",
                 "observed_corr": round(float(c_f2_f3), 3),
-                "expected_mean": 0.71,
-                "status": "ALIGNED" if abs(c_f2_f3) >= 0.35 else "DEVIATION",
+                "expected_mean": round(float(exp_means[2]), 3),
+                "status": "ALIGNED" if _is_aligned(2, abs(c_f2_f3), abs(c_f2_f3) >= 0.35) else "DEVIATION",
                 "normal_desc": f"Natural Dynamic Resonators (r = {c_f2_f3:.2f})",
                 "spoof_desc": f"Missing Vocal Dynamics (r = {c_f2_f3:.2f})",
             },
@@ -465,8 +491,8 @@ class BiomechanicalFeatureExtractor:
                 "pair": "Energy ↔ Pitch",
                 "name": "Subglottal Pressure Covariance",
                 "observed_corr": round(float(c_e_f0), 3),
-                "expected_mean": 0.80,
-                "status": "ALIGNED" if abs(c_e_f0) >= 0.40 else "DEVIATION",
+                "expected_mean": round(float(exp_means[3]), 3),
+                "status": "ALIGNED" if _is_aligned(3, abs(c_e_f0), abs(c_e_f0) >= 0.40) else "DEVIATION",
                 "normal_desc": f"Natural Lung-Vocal Fold Covariance (r = {c_e_f0:.2f})",
                 "spoof_desc": f"Vocoder Energy-Pitch Decoupled (r = {c_e_f0:.2f})",
             },
@@ -483,8 +509,8 @@ class BiomechanicalFeatureExtractor:
                 "pair": "Phase Continuity",
                 "name": "Frame Boundary Phase Drift",
                 "observed_corr": round(float(1.0 - phase_continuity_score), 3),
-                "expected_mean": 0.92,
-                "status": "ALIGNED" if phase_continuity_score <= 0.35 else "DEVIATION",
+                "expected_mean": round(float(1.0 - exp_means[4]), 3),
+                "status": "ALIGNED" if _is_aligned(4, phase_continuity_score, phase_continuity_score <= 0.35) else "DEVIATION",
                 "normal_desc": f"Continuous Phase (< {phase_continuity_score:.2f})",
                 "spoof_desc": f"Vocoder Frame Phase Hop (> {phase_continuity_score:.2f})",
             },
@@ -508,7 +534,7 @@ class BiomechanicalFeatureExtractor:
         # PCTA Sub-Modules:
         pcvs_result = self.compute_pcvs_and_mahalanobis(trajectories, f0_meta, formants)
         rpci_result = self.compute_rpci(trajectories["energy"], trajectories["f0"])
-        ptva_result = self.compute_ptva(trajectories["f1"], trajectories["f2"])
+        ptva_result = self.compute_ptva(trajectories["f1"], trajectories["f2"], f0_traj=trajectories["f0"])
 
         # Composite biomechanical anomaly score
         jitter = f0_meta["jitter_percent"]

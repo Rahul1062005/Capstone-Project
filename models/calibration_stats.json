@@ -1,0 +1,28 @@
+{
+  "bonafide_sample_count": 25,
+  "human_coupling_mean": [
+    0.1951,
+    0.5393,
+    0.5461,
+    0.4628,
+    0.4857,
+    0.3489
+  ],
+  "human_coupling_std": [
+    0.1118,
+    0.2028,
+    0.1563,
+    0.2026,
+    0.0351,
+    0.168
+  ],
+  "human_manifold_centroid": [
+    0.1568,
+    1.0,
+    0.267,
+    1.0,
+    0.6135
+  ],
+  "human_manifold_radius_95th": 0.4472,
+  "known_generators": {}
+}
