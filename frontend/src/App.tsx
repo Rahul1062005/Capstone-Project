@@ -13,8 +13,13 @@ import {
   FileCheck2,
   Filter,
   HelpCircle,
+  Home,
+  Layers,
+  Lock,
   Mic,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   PhoneCall,
   Play,
   Radio,
@@ -72,7 +77,7 @@ interface AuditRecord {
   deleted?: boolean;
 }
 
-type TabId = 'inspector' | 'timeline' | 'challenge' | 'audit' | 'guide' | 'science';
+type TabId = 'home' | 'inspector' | 'timeline' | 'challenge' | 'audit' | 'guide' | 'science';
 type SampleKey = 'genuine_clean' | 'genuine_phone' | 'ai_clone' | 'custom';
 
 const GATEWAY_URL = (import.meta as any).env?.VITE_GATEWAY_URL || 'http://localhost:5000';
@@ -105,7 +110,8 @@ const SAMPLE_PRESETS = {
 } as const;
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<TabId>('inspector');
+  const [activeTab, setActiveTab] = useState<TabId>('home');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [pctaFilter, setPctaFilter] = useState<'all' | 'deviations'>('all');
   const [pctaSortAsc, setPctaSortAsc] = useState(true);
@@ -716,6 +722,7 @@ export const App: React.FC = () => {
   };
 
   const navItems: { id: TabId; label: string; icon: React.ComponentType<any>; count?: number; section: 'ops' | 'docs' }[] = [
+    { id: 'home', label: 'Home', icon: Home, section: 'ops' },
     { id: 'inspector', label: 'Dashboard', icon: PhoneCall, section: 'ops' },
     { id: 'timeline', label: 'Risk Timeline', icon: Activity, count: timelineData.length || undefined, section: 'ops' },
     { id: 'challenge', label: 'Voice Challenge', icon: Mic, section: 'ops' },
@@ -796,36 +803,38 @@ export const App: React.FC = () => {
   return (
     <div className="app-shell">
       {/* Left Navigation Sidebar */}
-      <aside className="sidebar">
+      <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
         <div>
           <div className="sidebar-brand">
-            <div className="brand-logo-box">
-              <ShieldCheck size={19} />
-            </div>
-            <div>
-              <div style={{ fontSize: '1.02rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
-                VoiceShield
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <div className="brand-logo-box">
+                <ShieldCheck size={19} />
               </div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                AI Call Fraud Ops
-              </div>
+              {!sidebarCollapsed && (
+                <div>
+                  <div style={{ fontSize: '1.02rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
+                    VoiceShield
+                  </div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                    AI Call Fraud Ops
+                  </div>
+                </div>
+              )}
             </div>
+
+            <button
+              onClick={() => setSidebarCollapsed((prev) => !prev)}
+              className="sidebar-toggle-btn"
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+            </button>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginTop: '6px' }}>
+          <div className="sidebar-nav-wrap" style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginTop: '6px' }}>
             <div>
-              <div
-                style={{
-                  fontSize: '0.68rem',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.07em',
-                  color: 'var(--text-muted)',
-                  padding: '0 10px 8px',
-                }}
-              >
-                Menu
-              </div>
+              <div className="sidebar-section-label">Menu</div>
               <div className="sidebar-nav-list" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                 {navItems
                   .filter((item) => item.section === 'ops')
@@ -837,16 +846,19 @@ export const App: React.FC = () => {
                         key={item.id}
                         onClick={() => setActiveTab(item.id)}
                         className={`nav-item ${isActive ? 'active' : ''}`}
+                        title={item.label}
+                        aria-label={item.label}
                       >
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
                           <Icon size={16} color={isActive ? 'var(--brand-primary)' : 'var(--text-muted)'} />
-                          {item.label}
+                          {!sidebarCollapsed && item.label}
                         </span>
-                        {typeof item.count === 'number' ? (
-                          <span className="nav-count-pill tabular">{item.count}</span>
-                        ) : isActive ? (
-                          <ChevronRight size={15} color="var(--text-muted)" />
-                        ) : null}
+                        {!sidebarCollapsed &&
+                          (typeof item.count === 'number' ? (
+                            <span className="nav-count-pill tabular">{item.count}</span>
+                          ) : isActive ? (
+                            <ChevronRight size={15} color="var(--text-muted)" />
+                          ) : null)}
                       </button>
                     );
                   })}
@@ -854,18 +866,7 @@ export const App: React.FC = () => {
             </div>
 
             <div>
-              <div
-                style={{
-                  fontSize: '0.68rem',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.07em',
-                  color: 'var(--text-muted)',
-                  padding: '0 10px 8px',
-                }}
-              >
-                Reference
-              </div>
+              <div className="sidebar-section-label">Reference</div>
               <div className="sidebar-nav-list" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                 {navItems
                   .filter((item) => item.section === 'docs')
@@ -877,12 +878,14 @@ export const App: React.FC = () => {
                         key={item.id}
                         onClick={() => setActiveTab(item.id)}
                         className={`nav-item ${isActive ? 'active' : ''}`}
+                        title={item.label}
+                        aria-label={item.label}
                       >
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
                           <Icon size={16} color={isActive ? 'var(--brand-primary)' : 'var(--text-muted)'} />
-                          {item.label}
+                          {!sidebarCollapsed && item.label}
                         </span>
-                        {isActive && <ChevronRight size={15} color="var(--text-muted)" />}
+                        {!sidebarCollapsed && isActive && <ChevronRight size={15} color="var(--text-muted)" />}
                       </button>
                     );
                   })}
@@ -892,49 +895,51 @@ export const App: React.FC = () => {
         </div>
 
         {/* Bottom Purple Gradient Promo Card (matching the reference photo) */}
-        <div className="sidebar-promo-wrap" style={{ marginTop: '18px' }}>
-          <div className="sidebar-promo-card">
-            <div
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '9px',
-                background: 'rgba(255, 255, 255, 0.2)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: '12px',
-              }}
-            >
-              <Sparkles size={16} color="#ffffff" />
+        {!sidebarCollapsed && (
+          <div className="sidebar-promo-wrap" style={{ marginTop: '18px' }}>
+            <div className="sidebar-promo-card">
+              <div
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '9px',
+                  background: 'rgba(255, 255, 255, 0.2)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: '12px',
+                }}
+              >
+                <Sparkles size={16} color="#ffffff" />
+              </div>
+              <div style={{ fontSize: '0.94rem', fontWeight: 700, lineHeight: 1.3 }}>
+                Protect Every Call with BAFV-PCTA
+              </div>
+              <p style={{ fontSize: '0.73rem', color: 'rgba(255, 255, 255, 0.82)', marginTop: '6px', lineHeight: 1.45 }}>
+                Test clear speech, 8 kHz phone guard, and synthetic clone detection in one click.
+              </p>
+              <button
+                onClick={() => setActiveTab('guide')}
+                style={{
+                  marginTop: '14px',
+                  width: '100%',
+                  background: '#ffffff',
+                  color: '#14151a',
+                  fontWeight: 700,
+                  fontSize: '0.78rem',
+                  padding: '9px 12px',
+                  borderRadius: '9999px',
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.16)',
+                }}
+              >
+                Explore Scenarios
+              </button>
             </div>
-            <div style={{ fontSize: '0.94rem', fontWeight: 700, lineHeight: 1.3 }}>
-              Protect Every Call with BAFV-PCTA
+            <div style={{ textAlign: 'center', fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '10px' }}>
+              SIH26104 · Zero raw audio retained
             </div>
-            <p style={{ fontSize: '0.73rem', color: 'rgba(255, 255, 255, 0.82)', marginTop: '6px', lineHeight: 1.45 }}>
-              Test clear speech, 8 kHz phone guard, and synthetic clone detection in one click.
-            </p>
-            <button
-              onClick={() => setActiveTab('guide')}
-              style={{
-                marginTop: '14px',
-                width: '100%',
-                background: '#ffffff',
-                color: '#14151a',
-                fontWeight: 700,
-                fontSize: '0.78rem',
-                padding: '9px 12px',
-                borderRadius: '9999px',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.16)',
-              }}
-            >
-              Explore Scenarios
-            </button>
           </div>
-          <div style={{ textAlign: 'center', fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '10px' }}>
-            SIH26104 · Zero raw audio retained
-          </div>
-        </div>
+        )}
       </aside>
 
       {/* Main Content Area */}
@@ -1065,6 +1070,268 @@ export const App: React.FC = () => {
         </header>
 
         <main className="main-canvas">
+          {/* ===================================================================== */}
+          {/* TAB 0: HOME OVERVIEW & SAMPLE LAUNCHER                                */}
+          {/* ===================================================================== */}
+          {activeTab === 'home' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+              {/* Hero Banner */}
+              <section
+                className="surface-card"
+                style={{
+                  padding: '26px 28px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '20px',
+                  flexWrap: 'wrap',
+                  background: isDark
+                    ? 'linear-gradient(135deg, rgba(124, 92, 255, 0.16) 0%, var(--bg-surface) 60%)'
+                    : 'linear-gradient(135deg, #f3f0ff 0%, #ffffff 62%)',
+                }}
+              >
+                <div style={{ maxWidth: '680px' }}>
+                  <span className="status-badge status-badge-purple" style={{ marginBottom: '12px' }}>
+                    <Sparkles size={13} /> BAFV-PCTA · AI Voice-Clone Fraud Defense
+                  </span>
+                  <h1 style={{ fontSize: '1.85rem', fontWeight: 800, lineHeight: 1.2 }}>
+                    VoiceShield Call Fraud Operations
+                  </h1>
+                  <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: '10px', lineHeight: 1.6 }}>
+                    Real-time deepfake and voice-cloning defense for telephone banking. VoiceShield combines neural
+                    spectro-temporal anti-spoofing, physiological vocal-tract coupling physics (BAFV-PCTA), telephony
+                    channel confidence scoring, and transaction-bound spoken challenges—without retaining raw audio.
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: '210px' }}>
+                  <button
+                    className="btn-primary"
+                    onClick={() => setActiveTab('inspector')}
+                    style={{ width: '100%', padding: '11px 20px' }}
+                  >
+                    <span>Open Dashboard</span>
+                    <ArrowRight size={15} />
+                  </button>
+                  <button
+                    className="btn-secondary"
+                    onClick={() => setActiveTab('science')}
+                    style={{ width: '100%' }}
+                  >
+                    <BookOpen size={14} />
+                    <span>Read Methodology</span>
+                  </button>
+                </div>
+              </section>
+
+              {/* Main 2-Column Split: Sample Audio Launcher + 4-Layer Architecture */}
+              <div className="bento-controls-grid">
+                <section className="surface-card" style={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                    <div>
+                      <h2 style={{ fontSize: '1.02rem' }}>Select a Caller Audio Sample</h2>
+                      <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                        Click any sample below to run live inference and open the full Dashboard.
+                      </p>
+                    </div>
+                    <span className="status-badge status-badge-purple" style={{ fontSize: '0.68rem', padding: '2px 8px' }}>
+                      WAV / MP3
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    {(['genuine_clean', 'genuine_phone', 'ai_clone'] as const).map((key) => {
+                      const item = SAMPLE_PRESETS[key];
+                      const active = selectedSample === key && Boolean(scanResult);
+                      return (
+                        <button
+                          key={key}
+                          onClick={() => {
+                            setSelectedSample(key);
+                            setActiveTab('inspector');
+                            void runCallAnalysis(key);
+                          }}
+                          className={`scenario-row ${active ? 'active' : ''}`}
+                          style={{ padding: '14px 16px' }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                            <span style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+                              {item.shortTitle}
+                            </span>
+                            <span
+                              className={`status-badge ${
+                                key === 'ai_clone'
+                                  ? 'status-badge-danger'
+                                  : key === 'genuine_phone'
+                                  ? 'status-badge-verify'
+                                  : 'status-badge-safe'
+                              }`}
+                              style={{ fontSize: '0.68rem', padding: '2px 8px' }}
+                            >
+                              {item.tag}
+                            </span>
+                          </div>
+                          <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 400 }}>
+                            {item.subtitle}
+                          </span>
+                          <span style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--brand-primary)', marginTop: '4px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                            Inspect in Dashboard <ArrowRight size={13} />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px',
+                      padding: '11px 14px',
+                      borderRadius: '12px',
+                      border: '1px dashed var(--brand-primary-border)',
+                      cursor: 'pointer',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                      color: 'var(--brand-primary)',
+                      background: 'var(--brand-primary-soft)',
+                    }}
+                  >
+                    <Upload size={14} />
+                    <span>{customFileName ? `Upload New (Current: ${customFileName})` : 'Or Upload Custom Audio (.wav, .mp3) & Inspect'}</span>
+                    <input
+                      type="file"
+                      accept="audio/*"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const nextUrl = URL.createObjectURL(file);
+                          setCustomFile(file);
+                          setCustomFileName(file.name);
+                          setCustomAudioUrl(nextUrl);
+                          setSelectedSample('custom');
+                          setActiveTab('inspector');
+                          void runCallAnalysis('custom', { file, audioUrl: nextUrl });
+                        }
+                      }}
+                    />
+                  </label>
+                </section>
+
+                <section className="surface-card" style={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '14px' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '9px', marginBottom: '12px' }}>
+                      <span className="kpi-icon-badge" style={{ background: 'var(--kpi-purple)' }}>
+                        <Layers size={15} />
+                      </span>
+                      <div>
+                        <h2 style={{ fontSize: '1.02rem' }}>How VoiceShield Protects Calls</h2>
+                        <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                          Four coordinated defense layers behind every verdict
+                        </p>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      {[
+                        {
+                          badge: 'Layer 1',
+                          badgeClass: 'status-badge-purple',
+                          title: 'Spectro-Temporal Neural Detector',
+                          desc: 'AASIST-ResNet analyzes 80-bin Log-Mel spectrograms across 2.0 s sliding windows (0.5 s hop) to detect vocoder synthesis.',
+                        },
+                        {
+                          badge: 'Layer 2',
+                          badgeClass: 'status-badge-safe',
+                          title: 'Physiological Vocal-Tract Coupling (BAFV-PCTA)',
+                          desc: 'Evaluates 6 biological trajectory pairs (F0 pitch, formants F1–F3, subglottal energy, phase drift) against a calibrated human speech manifold.',
+                        },
+                        {
+                          badge: 'Layer 3',
+                          badgeClass: 'status-badge-verify',
+                          title: 'Telephony Channel Confidence (TCS) & Guard',
+                          desc: 'Measures line SNR and 8 kHz narrowband roll-off so noisy landline calls downgrade to VERIFY rather than triggering unfair blocks.',
+                        },
+                        {
+                          badge: 'Layer 4',
+                          badgeClass: 'status-badge-neutral',
+                          title: 'HMAC-SHA256 Spoken Challenge & Audit Chain',
+                          desc: 'Issues ephemeral 60-second spoken nonces to catch TTS pipeline latency (>2.8 s) and logs tamper-evident metadata blocks.',
+                        },
+                      ].map((layer) => (
+                        <div key={layer.badge} className="surface-subtle" style={{ padding: '11px 14px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '3px' }}>
+                            <span className={`status-badge ${layer.badgeClass}`} style={{ padding: '2px 8px', fontSize: '0.68rem' }}>
+                              {layer.badge}
+                            </span>
+                            <strong style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>{layer.title}</strong>
+                          </div>
+                          <p style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                            {layer.desc}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              {/* Bottom 3 Summary Cards */}
+              <div className="bento-charts-3">
+                <div className="surface-card" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span className="kpi-icon-badge" style={{ background: 'var(--kpi-green)' }}>
+                      <ShieldCheck size={15} />
+                    </span>
+                    <h3 style={{ fontSize: '0.92rem' }}>Advisory Human-in-the-Loop</h3>
+                  </div>
+                  <p style={{ fontSize: '0.79rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                    Every call receives a transparent recommendation—<span className="mono">ALLOW</span>, <span className="mono">VERIFY</span>, or <span className="mono">HOLD_FOR_REVIEW</span>—combining audio evidence with transfer exposure.
+                  </p>
+                </div>
+
+                <div className="surface-card" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span className="kpi-icon-badge" style={{ background: 'var(--kpi-blue)' }}>
+                      <Lock size={15} />
+                    </span>
+                    <h3 style={{ fontSize: '0.92rem' }}>Zero Raw Audio Retention</h3>
+                  </div>
+                  <p style={{ fontSize: '0.79rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                    Audio buffers are processed in memory and discarded immediately. Only SHA-256 hash-chained acoustic metadata is stored, with instant GDPR/DPDP purge support.
+                  </p>
+                </div>
+
+                <div className="surface-card" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '10px' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                      <span className="kpi-icon-badge" style={{ background: 'var(--kpi-amber)' }}>
+                        <Zap size={15} />
+                      </span>
+                      <h3 style={{ fontSize: '0.92rem' }}>Explore More Modules</h3>
+                    </div>
+                    <p style={{ fontSize: '0.79rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                      Jump directly to guided scenarios, live microphone verification, or the cryptographic audit ledger.
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button className="btn-secondary" style={{ fontSize: '0.75rem', padding: '6px 12px' }} onClick={() => setActiveTab('guide')}>
+                      Test Scenarios
+                    </button>
+                    <button className="btn-secondary" style={{ fontSize: '0.75rem', padding: '6px 12px' }} onClick={() => setActiveTab('challenge')}>
+                      Voice Challenge
+                    </button>
+                    <button className="btn-secondary" style={{ fontSize: '0.75rem', padding: '6px 12px' }} onClick={() => setActiveTab('audit')}>
+                      Audit Ledger
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* ===================================================================== */}
           {/* TAB 1: CALL INSPECTOR / DASHBOARD                                     */}
           {/* ===================================================================== */}
