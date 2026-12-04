@@ -1,23 +1,34 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowDownUp,
   ArrowRight,
+  ArrowUpRight,
+  Bell,
   BookOpen,
   CheckCircle2,
+  ChevronRight,
   Clock,
   FileCheck2,
+  Filter,
   HelpCircle,
   Mic,
   Moon,
   PhoneCall,
   Play,
+  Radio,
   RefreshCw,
+  Search,
+  ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Sun,
   Trash2,
   Upload,
   Volume2,
+  Waves,
+  Zap,
 } from 'lucide-react';
 import {
   Area,
@@ -29,6 +40,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import {
+  AiInsightCard,
+  SegmentedBarsCard,
+  SignalDonutCard,
+  WindowLollipopCard,
+} from './components/BentoWidgets';
 
 interface TimelineWindow {
   window_index: number;
@@ -89,6 +106,10 @@ const SAMPLE_PRESETS = {
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('inspector');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [pctaFilter, setPctaFilter] = useState<'all' | 'deviations'>('all');
+  const [pctaSortAsc, setPctaSortAsc] = useState(true);
+
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       return localStorage.getItem('voiceshield_theme') === 'dark' ? 'dark' : 'light';
@@ -674,9 +695,29 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleAiQuickCommand = (input: string) => {
+    const lower = input.toLowerCase();
+    if (lower.includes('clone') || lower.includes('attack') || lower.includes('spoof')) {
+      setSelectedSample('ai_clone');
+      void runCallAnalysis('ai_clone');
+    } else if (lower.includes('8khz') || lower.includes('landline') || lower.includes('phone')) {
+      setSelectedSample('genuine_phone');
+      void runCallAnalysis('genuine_phone');
+    } else if (lower.includes('human') || lower.includes('clean') || lower.includes('mobile')) {
+      setSelectedSample('genuine_clean');
+      void runCallAnalysis('genuine_clean');
+    } else if (lower.includes('challenge')) {
+      setActiveTab('challenge');
+      void generateSpokenChallenge();
+    } else {
+      setTransactionId(input.toUpperCase());
+      void runCallAnalysis(selectedSample, { txnId: input.toUpperCase() });
+    }
+  };
+
   const navItems: { id: TabId; label: string; icon: React.ComponentType<any>; count?: number; section: 'ops' | 'docs' }[] = [
-    { id: 'inspector', label: 'Call Inspector', icon: PhoneCall, section: 'ops' },
-    { id: 'timeline', label: 'Risk Timeline', icon: Activity, section: 'ops' },
+    { id: 'inspector', label: 'Dashboard', icon: PhoneCall, section: 'ops' },
+    { id: 'timeline', label: 'Risk Timeline', icon: Activity, count: timelineData.length || undefined, section: 'ops' },
     { id: 'challenge', label: 'Voice Challenge', icon: Mic, section: 'ops' },
     { id: 'audit', label: 'Audit Ledger', icon: FileCheck2, count: auditRecords.length, section: 'ops' },
     { id: 'guide', label: 'Test Scenarios', icon: Play, section: 'docs' },
@@ -686,7 +727,7 @@ export const App: React.FC = () => {
   const decisionMeta = (action: string) => {
     if (action === 'ALLOW') {
       return {
-        border: '#059669',
+        border: '#22c55e',
         badgeClass: 'status-badge-safe',
         dotClass: 'dot-safe',
         badgeLabel: 'ALLOW',
@@ -696,7 +737,7 @@ export const App: React.FC = () => {
     }
     if (action === 'VERIFY') {
       return {
-        border: '#d97706',
+        border: '#f59e0b',
         badgeClass: 'status-badge-verify',
         dotClass: 'dot-verify',
         badgeLabel: 'VERIFY',
@@ -705,7 +746,7 @@ export const App: React.FC = () => {
       };
     }
     return {
-      border: '#dc2626',
+      border: '#ef4444',
       badgeClass: 'status-badge-danger',
       dotClass: 'dot-danger',
       badgeLabel: 'HOLD FOR REVIEW',
@@ -714,119 +755,78 @@ export const App: React.FC = () => {
     };
   };
 
+  // Filtered and sorted PCTA pairs for the table card
+  const displayedPctaPairs = useMemo(() => {
+    const raw: any[] = scanResult?.throat_physics?.pairs ?? [];
+    const query = searchQuery.trim().toLowerCase();
+    const filtered = raw.filter((p) => {
+      if (pctaFilter === 'deviations' && p.isOk) return false;
+      if (!query) return true;
+      return (
+        String(p.name).toLowerCase().includes(query) ||
+        String(p.desc).toLowerCase().includes(query) ||
+        String(p.status).toLowerCase().includes(query)
+      );
+    });
+    return [...filtered].sort((a, b) => {
+      if (pctaSortAsc) return Number(a.isOk) - Number(b.isOk);
+      return Number(b.isOk) - Number(a.isOk);
+    });
+  }, [pctaFilter, pctaSortAsc, scanResult, searchQuery]);
+
+  // Filtered audit records when searching
+  const displayedAuditRecords = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return auditRecords;
+    return auditRecords.filter(
+      (r) =>
+        r.transaction_id.toLowerCase().includes(query) ||
+        r.event_type.toLowerCase().includes(query) ||
+        r.record_id.toLowerCase().includes(query)
+    );
+  }, [auditRecords, searchQuery]);
+
+  const spoofPct = scanResult ? (scanResult.ai_detector.spoof_prob * 100).toFixed(1) : '—';
+  const linePct = scanResult ? (scanResult.line_quality.line_score * 100).toFixed(1) : '—';
+  const anomalyPct = scanResult ? (scanResult.throat_physics.anomaly_score * 100).toFixed(1) : '—';
+  const latencyLabel = scanResult?.processing_latency_ms
+    ? `${Number(scanResult.processing_latency_ms).toFixed(0)} ms`
+    : '—';
+
   return (
     <div className="app-shell">
-      {/* Top Workstation Bar */}
-      <header className="topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div
-            style={{
-              width: '30px',
-              height: '30px',
-              borderRadius: '6px',
-              background: 'var(--action-primary)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--action-primary-text)',
-            }}
-          >
-            <ShieldCheck size={18} />
-          </div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-            <span style={{ fontSize: '0.98rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-              VoiceShield
-            </span>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              Call Fraud Operations Desk
-            </span>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <span
-            className={`status-badge ${
-              backendStatus === 'online'
-                ? 'status-badge-safe'
-                : backendStatus === 'checking'
-                ? 'status-badge-neutral'
-                : 'status-badge-danger'
-            }`}
-          >
-            <span
-              className={`dot ${
-                backendStatus === 'online'
-                  ? 'dot-safe'
-                  : backendStatus === 'checking'
-                  ? 'dot-neutral'
-                  : 'dot-danger'
-              }`}
-            />
-            {backendStatus === 'online'
-              ? 'Gateway Connected'
-              : backendStatus === 'checking'
-              ? 'Checking Gateway'
-              : 'Gateway Offline'}
-          </span>
-
-          <div
-            className="surface-subtle tabular"
-            style={{ padding: '4px 10px', fontSize: '0.76rem', color: 'var(--text-secondary)' }}
-          >
-            Latency:{' '}
-            <strong className="mono" style={{ color: 'var(--text-primary)' }}>
-              {scanResult?.processing_latency_ms
-                ? `${Number(scanResult.processing_latency_ms).toFixed(1)} ms`
-                : '—'}
-            </strong>
+      {/* Left Navigation Sidebar */}
+      <aside className="sidebar">
+        <div>
+          <div className="sidebar-brand">
+            <div className="brand-logo-box">
+              <ShieldCheck size={19} />
+            </div>
+            <div>
+              <div style={{ fontSize: '1.02rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
+                VoiceShield
+              </div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                AI Call Fraud Ops
+              </div>
+            </div>
           </div>
 
-          <div
-            className="surface-subtle tabular"
-            style={{ padding: '4px 10px', fontSize: '0.76rem', color: 'var(--text-secondary)' }}
-          >
-            Input: <strong className="mono" style={{ color: 'var(--text-primary)' }}>16 kHz PCM</strong>
-          </div>
-
-          <button
-            onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-            className="btn-secondary"
-            style={{ padding: '5px 10px', fontSize: '0.78rem' }}
-            title={`Switch to ${isDark ? 'light' : 'dark'} theme`}
-            aria-label={`Switch to ${isDark ? 'light' : 'dark'} theme`}
-          >
-            {isDark ? <Sun size={14} /> : <Moon size={14} />}
-            <span>{isDark ? 'Light' : 'Dark'}</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('guide')}
-            className="btn-secondary"
-            style={{ padding: '5px 11px', fontSize: '0.78rem' }}
-          >
-            <HelpCircle size={14} /> Test Guide
-          </button>
-        </div>
-      </header>
-
-      {/* Main Workspace: Sidebar + Canvas */}
-      <div className="workspace-grid">
-        <aside className="sidebar">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginTop: '6px' }}>
             <div>
               <div
                 style={{
                   fontSize: '0.68rem',
-                  fontWeight: 600,
+                  fontWeight: 700,
                   textTransform: 'uppercase',
-                  letterSpacing: '0.06em',
+                  letterSpacing: '0.07em',
                   color: 'var(--text-muted)',
-                  padding: '0 10px 6px',
+                  padding: '0 10px 8px',
                 }}
               >
-                Workstation
+                Menu
               </div>
-              <div className="sidebar-nav-list" style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <div className="sidebar-nav-list" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                 {navItems
                   .filter((item) => item.section === 'ops')
                   .map((item) => {
@@ -838,25 +838,15 @@ export const App: React.FC = () => {
                         onClick={() => setActiveTab(item.id)}
                         className={`nav-item ${isActive ? 'active' : ''}`}
                       >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                          <Icon size={15} color={isActive ? 'var(--text-primary)' : 'var(--text-muted)'} />
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                          <Icon size={16} color={isActive ? 'var(--brand-primary)' : 'var(--text-muted)'} />
                           {item.label}
                         </span>
-                        {typeof item.count === 'number' && (
-                          <span
-                            className="mono tabular"
-                            style={{
-                              fontSize: '0.72rem',
-                              color: 'var(--text-muted)',
-                              background: isActive ? 'var(--bg-surface)' : 'var(--bg-muted)',
-                              border: '1px solid var(--border-hairline)',
-                              borderRadius: '4px',
-                              padding: '0 6px',
-                            }}
-                          >
-                            {item.count}
-                          </span>
-                        )}
+                        {typeof item.count === 'number' ? (
+                          <span className="nav-count-pill tabular">{item.count}</span>
+                        ) : isActive ? (
+                          <ChevronRight size={15} color="var(--text-muted)" />
+                        ) : null}
                       </button>
                     );
                   })}
@@ -867,16 +857,16 @@ export const App: React.FC = () => {
               <div
                 style={{
                   fontSize: '0.68rem',
-                  fontWeight: 600,
+                  fontWeight: 700,
                   textTransform: 'uppercase',
-                  letterSpacing: '0.06em',
+                  letterSpacing: '0.07em',
                   color: 'var(--text-muted)',
-                  padding: '0 10px 6px',
+                  padding: '0 10px 8px',
                 }}
               >
                 Reference
               </div>
-              <div className="sidebar-nav-list" style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <div className="sidebar-nav-list" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                 {navItems
                   .filter((item) => item.section === 'docs')
                   .map((item) => {
@@ -888,446 +878,862 @@ export const App: React.FC = () => {
                         onClick={() => setActiveTab(item.id)}
                         className={`nav-item ${isActive ? 'active' : ''}`}
                       >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                          <Icon size={15} color={isActive ? 'var(--text-primary)' : 'var(--text-muted)'} />
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                          <Icon size={16} color={isActive ? 'var(--brand-primary)' : 'var(--text-muted)'} />
                           {item.label}
                         </span>
+                        {isActive && <ChevronRight size={15} color="var(--text-muted)" />}
                       </button>
                     );
                   })}
               </div>
             </div>
           </div>
+        </div>
 
-          <div
-            className="sidebar-footer surface-subtle"
-            style={{ padding: '10px 12px', fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.45 }}
-          >
-            <div style={{ fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '2px' }}>
-              BAFV-PCTA · SIH26104
+        {/* Bottom Purple Gradient Promo Card (matching the reference photo) */}
+        <div className="sidebar-promo-wrap" style={{ marginTop: '18px' }}>
+          <div className="sidebar-promo-card">
+            <div
+              style={{
+                width: '32px',
+                height: '32px',
+                borderRadius: '9px',
+                background: 'rgba(255, 255, 255, 0.2)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: '12px',
+              }}
+            >
+              <Sparkles size={16} color="#ffffff" />
             </div>
-            Advisory fraud support only. Zero raw customer audio persisted on disk.
+            <div style={{ fontSize: '0.94rem', fontWeight: 700, lineHeight: 1.3 }}>
+              Protect Every Call with BAFV-PCTA
+            </div>
+            <p style={{ fontSize: '0.73rem', color: 'rgba(255, 255, 255, 0.82)', marginTop: '6px', lineHeight: 1.45 }}>
+              Test clear speech, 8 kHz phone guard, and synthetic clone detection in one click.
+            </p>
+            <button
+              onClick={() => setActiveTab('guide')}
+              style={{
+                marginTop: '14px',
+                width: '100%',
+                background: '#ffffff',
+                color: '#14151a',
+                fontWeight: 700,
+                fontSize: '0.78rem',
+                padding: '9px 12px',
+                borderRadius: '9999px',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.16)',
+              }}
+            >
+              Explore Scenarios
+            </button>
           </div>
-        </aside>
+          <div style={{ textAlign: 'center', fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '10px' }}>
+            SIH26104 · Zero raw audio retained
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="main-column">
+        {/* Top Utility Bar */}
+        <header className="topbar">
+          <div className="search-pill">
+            <Search size={15} color="var(--text-muted)" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search TXN ID, diagnostics, or audit..."
+              aria-label="Search transactions or diagnostics"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="btn-ghost"
+                style={{ padding: '2px 6px', fontSize: '0.72rem' }}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <span
+              className={`status-badge ${
+                backendStatus === 'online'
+                  ? 'status-badge-safe'
+                  : backendStatus === 'checking'
+                  ? 'status-badge-purple'
+                  : 'status-badge-danger'
+              }`}
+            >
+              <span
+                className={`dot ${
+                  backendStatus === 'online'
+                    ? 'dot-safe'
+                    : backendStatus === 'checking'
+                    ? 'dot-purple'
+                    : 'dot-danger'
+                }`}
+              />
+              {backendStatus === 'online'
+                ? 'Gateway Online'
+                : backendStatus === 'checking'
+                ? 'Waking AI Engine'
+                : 'Gateway Offline'}
+            </span>
+
+            <button
+              onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+              className="btn-icon-circle"
+              title={`Switch to ${isDark ? 'light' : 'dark'} theme`}
+              aria-label={`Switch to ${isDark ? 'light' : 'dark'} theme`}
+            >
+              {isDark ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+
+            <button
+              onClick={() => setActiveTab('audit')}
+              className="btn-icon-circle"
+              title="Open Audit Ledger"
+              aria-label="Open Audit Ledger"
+            >
+              <Bell size={16} />
+              {auditRecords.length > 0 && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: '8px',
+                    right: '9px',
+                    width: '7px',
+                    height: '7px',
+                    borderRadius: '50%',
+                    background: 'var(--brand-primary)',
+                  }}
+                />
+              )}
+            </button>
+
+            <button
+              onClick={() => setActiveTab('guide')}
+              className="btn-icon-circle"
+              title="Open Verification Guide"
+              aria-label="Open Verification Guide"
+            >
+              <HelpCircle size={16} />
+            </button>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                paddingLeft: '8px',
+                borderLeft: '1px solid var(--border-hairline)',
+              }}
+            >
+              <div
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '50%',
+                  background: 'linear-gradient(135deg, #6338f5 0%, #3b82f6 100%)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  fontSize: '0.8rem',
+                }}
+              >
+                VS
+              </div>
+              <div style={{ lineHeight: 1.25 }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Fraud Ops Desk
+                </div>
+                <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                  16 kHz PCM · {latencyLabel}
+                </div>
+              </div>
+            </div>
+          </div>
+        </header>
 
         <main className="main-canvas">
           {/* ===================================================================== */}
-          {/* TAB 1: CALL INSPECTOR                                                 */}
+          {/* TAB 1: CALL INSPECTOR / DASHBOARD                                     */}
           {/* ===================================================================== */}
           {activeTab === 'inspector' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              <div>
-                <h1 style={{ fontSize: '1.25rem' }}>Call Inspection</h1>
-                <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                  Evaluate call audio acoustics, physiological vocal-tract coupling, and transaction exposure.
-                </p>
-              </div>
-
-              <div className="inspector-split">
-                {/* Left Rail: Audio & Transaction Controls */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <section className="surface-card" style={{ padding: '16px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                      <h2 style={{ fontSize: '0.9rem' }}>1. Caller Audio Source</h2>
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>WAV / MP3</span>
-                    </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '14px' }}>
-                      {(['genuine_clean', 'genuine_phone', 'ai_clone'] as const).map((key) => {
-                        const item = SAMPLE_PRESETS[key];
-                        const active = selectedSample === key;
-                        return (
-                          <button
-                            key={key}
-                            onClick={() => {
-                              setSelectedSample(key);
-                              void runCallAnalysis(key);
-                            }}
-                            className={`scenario-row ${active ? 'active' : ''}`}
-                          >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-                              <span style={{ fontWeight: 600, fontSize: '0.84rem', color: 'var(--text-primary)' }}>
-                                {item.shortTitle}
-                              </span>
-                              <span className="status-badge status-badge-neutral" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
-                                {item.tag}
-                              </span>
-                            </div>
-                            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 400 }}>
-                              {item.subtitle}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {scanResult?.audio_src && (
-                      <div className="surface-subtle" style={{ padding: '10px', marginBottom: '12px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                          <Volume2 size={14} />
-                          <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {scanResult.file_name}
-                          </span>
-                        </div>
-                        <audio controls key={scanResult.audio_src} src={scanResult.audio_src} preload="auto" />
-                      </div>
-                    )}
-
-                    <label
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '8px',
-                        padding: '9px 12px',
-                        borderRadius: '6px',
-                        border: '1px dashed var(--border-strong)',
-                        cursor: 'pointer',
-                        fontSize: '0.8rem',
-                        color: 'var(--text-secondary)',
-                        background: 'var(--bg-subtle)',
-                      }}
-                    >
-                      <Upload size={14} />
-                      <span>{customFileName ? `File: ${customFileName}` : 'Upload Custom Audio (.wav, .mp3)'}</span>
-                      <input
-                        type="file"
-                        accept="audio/*"
-                        style={{ display: 'none' }}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            const nextUrl = URL.createObjectURL(file);
-                            setCustomFile(file);
-                            setCustomFileName(file.name);
-                            setCustomAudioUrl(nextUrl);
-                            setSelectedSample('custom');
-                            void runCallAnalysis('custom', { file, audioUrl: nextUrl });
-                          }
-                        }}
-                      />
-                    </label>
-
-                    <button
-                      className="btn-secondary"
-                      style={{ width: '100%', marginTop: '10px' }}
-                      disabled={isAnalyzing}
-                      onClick={() => void runCallAnalysis(selectedSample)}
-                    >
-                      <RefreshCw size={14} className={isAnalyzing ? 'animate-spin' : ''} />
-                      <span>{isAnalyzing ? 'Analyzing Audio...' : 'Re-run Analysis'}</span>
-                    </button>
-                  </section>
-
-                  <section className="surface-card" style={{ padding: '16px' }}>
-                    <h2 style={{ fontSize: '0.9rem', marginBottom: '12px' }}>2. Transaction Context</h2>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                      <div>
-                        <label style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '5px', fontWeight: 500 }}>
-                          Transaction Reference
-                        </label>
-                        <input
-                          type="text"
-                          value={transactionId}
-                          onChange={(e) => setTransactionId(e.target.value)}
-                          className="input-field mono"
-                        />
-                      </div>
-
-                      <div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                          <label style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
-                            Transfer Amount
-                          </label>
-                          <strong className="mono tabular" style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-                            ₹{amountInr.toLocaleString('en-IN')}
-                          </strong>
-                        </div>
-                        <input
-                          type="range"
-                          min="5000"
-                          max="1000000"
-                          step="5000"
-                          value={amountInr}
-                          onChange={(e) => setAmountInr(Number(e.target.value))}
-                        />
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginTop: '8px' }}>
-                          {[15000, 45000, 150000, 500000].map((amt) => (
-                            <button
-                              key={amt}
-                              onClick={() => setAmountInr(amt)}
-                              className="btn-secondary tabular"
-                              style={{
-                                padding: '4px 6px',
-                                fontSize: '0.72rem',
-                                background: amountInr === amt ? 'var(--bg-muted)' : 'var(--bg-surface)',
-                                borderColor: amountInr === amt ? 'var(--action-primary)' : undefined,
-                                color: amountInr === amt ? 'var(--text-primary)' : undefined,
-                              }}
-                            >
-                              {amt >= 100000 ? `₹${amt / 100000}L` : `₹${amt / 1000}k`}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <label
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          paddingTop: '12px',
-                          borderTop: '1px solid var(--border-hairline)',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <div>
-                          <span style={{ fontSize: '0.82rem', fontWeight: 500, display: 'block', color: 'var(--text-primary)' }}>
-                            First-Time Beneficiary
-                          </span>
-                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                            Payee added within last 24 hours
-                          </span>
-                        </div>
-                        <input
-                          type="checkbox"
-                          checked={isNewBeneficiary}
-                          onChange={(e) => setIsNewBeneficiary(e.target.checked)}
-                          style={{ width: '16px', height: '16px', accentColor: 'var(--action-primary)' }}
-                        />
-                      </label>
-                    </div>
-                  </section>
+              {/* Dashboard Header Row */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '12px' }}>
+                <div>
+                  <h1 style={{ fontSize: '1.65rem', fontWeight: 800 }}>Dashboard</h1>
+                  <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                    Good day, Analyst! Inspect call acoustics, vocal-tract physics, and transaction risk in real time.
+                  </p>
                 </div>
 
-                {/* Right Panel: Analysis Output */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  {scanError && (
-                    <div
-                      className="surface-card"
-                      style={{
-                        padding: '16px 18px',
-                        borderLeft: '4px solid #dc2626',
-                        background: 'var(--danger-bg)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                        <div>
-                          <div style={{ fontWeight: 600, color: 'var(--danger-text)', fontSize: '0.88rem' }}>
-                            Analysis Unavailable (FR-13 Fail-Secure)
-                          </div>
-                          <p style={{ fontSize: '0.8rem', color: 'var(--danger-text)', marginTop: '3px' }}>
-                            {scanError}
-                          </p>
-                        </div>
-                        <button className="btn-secondary" onClick={() => void runCallAnalysis(selectedSample)}>
-                          <RefreshCw size={14} /> Retry
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <button
+                    className="btn-secondary"
+                    onClick={() => {
+                      setActiveTab('challenge');
+                      void generateSpokenChallenge();
+                    }}
+                  >
+                    <Mic size={14} /> Issue Spoken Challenge
+                  </button>
+                  <button
+                    className="btn-charcoal"
+                    disabled={isAnalyzing}
+                    onClick={() => void runCallAnalysis(selectedSample)}
+                  >
+                    <RefreshCw size={14} className={isAnalyzing ? 'animate-spin' : ''} />
+                    <span>{isAnalyzing ? 'Analyzing Call...' : 'Re-run Active Scan'}</span>
+                  </button>
+                </div>
+              </div>
 
-                  {!scanResult && !scanError && (
-                    <div className="surface-card" style={{ padding: '24px', color: 'var(--text-secondary)', fontSize: '0.86rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                      <span>
-                        {isAnalyzing
-                          ? 'Running neural anti-spoofing and biomechanical coupling analysis...'
-                          : backendStatus === 'checking'
-                          ? wakeupNote
-                          : backendStatus === 'offline'
-                          ? `Could not reach ${GATEWAY_URL}. Render's free tier may still be waking up.`
-                          : 'Select a sample recording or upload a .wav file to begin inspection.'}
+              {/* Error or Cold-Start Status Banner */}
+              {scanError && (
+                <div
+                  className="surface-card"
+                  style={{
+                    padding: '14px 18px',
+                    borderLeft: '4px solid #ef4444',
+                    background: 'var(--danger-bg)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700, color: 'var(--danger-text)', fontSize: '0.88rem' }}>
+                      Analysis Unavailable (FR-13 Fail-Secure)
+                    </div>
+                    <p style={{ fontSize: '0.8rem', color: 'var(--danger-text)', marginTop: '2px' }}>
+                      {scanError}
+                    </p>
+                  </div>
+                  <button className="btn-secondary" onClick={() => void runCallAnalysis(selectedSample)}>
+                    <RefreshCw size={14} /> Retry
+                  </button>
+                </div>
+              )}
+
+              {!scanResult && !scanError && (
+                <div
+                  className="surface-card"
+                  style={{
+                    padding: '16px 20px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                    background: 'var(--brand-primary-soft)',
+                    borderColor: 'var(--brand-primary-border)',
+                  }}
+                >
+                  <span style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-primary)' }}>
+                    {isAnalyzing
+                      ? 'Running neural anti-spoofing and biomechanical coupling analysis...'
+                      : backendStatus === 'checking'
+                      ? wakeupNote
+                      : backendStatus === 'offline'
+                      ? `Could not reach ${GATEWAY_URL}. Render's free tier may still be waking up.`
+                      : 'Select a sample recording or upload a .wav file to begin inspection.'}
+                  </span>
+                  {backendStatus === 'offline' && (
+                    <button className="btn-primary" onClick={() => void wakeBackendAndScan()}>
+                      <RefreshCw size={14} /> Wake & Reconnect
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Row 1: 4 Colorful KPI Stat Cards (Exact Reference Layout) */}
+              <div className="kpi-grid-4">
+                <div className="kpi-card">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                      <span className="kpi-icon-badge" style={{ background: 'var(--kpi-purple)' }}>
+                        <ShieldAlert size={15} />
                       </span>
-                      {backendStatus === 'offline' && (
-                        <button className="btn-secondary" onClick={() => void wakeBackendAndScan()}>
-                          <RefreshCw size={14} /> Wake & Reconnect
+                      <span style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                        Voice Clone Risk
+                      </span>
+                    </div>
+                    <button
+                      className="btn-ghost"
+                      style={{ padding: '4px' }}
+                      onClick={() => setActiveTab('timeline')}
+                      title="View Risk Timeline"
+                      aria-label="View Risk Timeline"
+                    >
+                      <ArrowUpRight size={15} />
+                    </button>
+                  </div>
+                  <div className="tabular" style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.03em' }}>
+                    {scanResult ? `${spoofPct}%` : '—'}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span
+                      className={`status-badge ${
+                        !scanResult
+                          ? 'status-badge-neutral'
+                          : scanResult.ai_detector.spoof_prob >= 0.5
+                          ? 'status-badge-danger'
+                          : 'status-badge-safe'
+                      }`}
+                      style={{ padding: '2px 8px', fontSize: '0.7rem' }}
+                    >
+                      {scanResult ? scanResult.ai_detector.generator_family : 'Awaiting scan'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="kpi-card">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                      <span className="kpi-icon-badge" style={{ background: 'var(--kpi-amber)' }}>
+                        <Radio size={15} />
+                      </span>
+                      <span style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                        Line Confidence (TCS)
+                      </span>
+                    </div>
+                    <button
+                      className="btn-ghost"
+                      style={{ padding: '4px' }}
+                      onClick={() => setActiveTab('science')}
+                      title="View TCS Methodology"
+                      aria-label="View TCS Methodology"
+                    >
+                      <ArrowUpRight size={15} />
+                    </button>
+                  </div>
+                  <div className="tabular" style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.03em' }}>
+                    {scanResult ? `${linePct}%` : '—'}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span
+                      className={`status-badge ${
+                        !scanResult
+                          ? 'status-badge-neutral'
+                          : scanResult.line_quality.line_score < 0.5
+                          ? 'status-badge-verify'
+                          : 'status-badge-safe'
+                      }`}
+                      style={{ padding: '2px 8px', fontSize: '0.7rem' }}
+                    >
+                      {scanResult ? `SNR ${Number(scanResult.line_quality.snr_db).toFixed(1)} dB` : 'Channel check'}
+                    </span>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {scanResult ? (scanResult.line_quality.is_phone_line ? '8 kHz Narrowband' : '16 kHz Wideband') : 'Codec pending'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="kpi-card">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                      <span className="kpi-icon-badge" style={{ background: 'var(--kpi-blue)' }}>
+                        <Waves size={15} />
+                      </span>
+                      <span style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                        Coupling Anomaly
+                      </span>
+                    </div>
+                    <button
+                      className="btn-ghost"
+                      style={{ padding: '4px' }}
+                      onClick={() => setActiveTab('science')}
+                      title="View BAFV-PCTA Methodology"
+                      aria-label="View BAFV-PCTA Methodology"
+                    >
+                      <ArrowUpRight size={15} />
+                    </button>
+                  </div>
+                  <div className="tabular" style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.03em' }}>
+                    {scanResult ? `${anomalyPct}%` : '—'}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span
+                      className={`status-badge ${
+                        !scanResult
+                          ? 'status-badge-neutral'
+                          : scanResult.throat_physics.anomaly_score >= 0.45
+                          ? 'status-badge-danger'
+                          : 'status-badge-safe'
+                      }`}
+                      style={{ padding: '2px 8px', fontSize: '0.7rem' }}
+                    >
+                      {scanResult
+                        ? scanResult.ai_detector.weights_source === 'trained_checkpoint'
+                          ? 'Trained Weights'
+                          : 'Seed Init'
+                        : 'BAFV-PCTA'}
+                    </span>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                      Vocal-tract physics
+                    </span>
+                  </div>
+                </div>
+
+                <div className="kpi-card">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                      <span className="kpi-icon-badge" style={{ background: 'var(--kpi-green)' }}>
+                        <Zap size={15} />
+                      </span>
+                      <span style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                        Verdict & Latency
+                      </span>
+                    </div>
+                    <button
+                      className="btn-ghost"
+                      style={{ padding: '4px' }}
+                      onClick={() => setActiveTab('audit')}
+                      title="View Audit Ledger"
+                      aria-label="View Audit Ledger"
+                    >
+                      <ArrowUpRight size={15} />
+                    </button>
+                  </div>
+                  <div className="tabular" style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.03em' }}>
+                    {scanResult ? scanResult.recommendation.replace('_FOR_REVIEW', '') : '—'}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span className="status-badge status-badge-safe" style={{ padding: '2px 8px', fontSize: '0.7rem' }}>
+                      {latencyLabel}
+                    </span>
+                    <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                      ₹{amountInr.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Row 2: Interactive Caller Source + Transaction & Verdict Controls */}
+              <div className="bento-controls-grid">
+                <section className="surface-card" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <h2 style={{ fontSize: '0.96rem' }}>1. Caller Audio Source</h2>
+                    <span className="status-badge status-badge-purple" style={{ fontSize: '0.68rem', padding: '2px 8px' }}>
+                      WAV / MP3
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {(['genuine_clean', 'genuine_phone', 'ai_clone'] as const).map((key) => {
+                      const item = SAMPLE_PRESETS[key];
+                      const active = selectedSample === key;
+                      return (
+                        <button
+                          key={key}
+                          onClick={() => {
+                            setSelectedSample(key);
+                            void runCallAnalysis(key);
+                          }}
+                          className={`scenario-row ${active ? 'active' : ''}`}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                            <span style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--text-primary)' }}>
+                              {item.shortTitle}
+                            </span>
+                            <span
+                              className={`status-badge ${
+                                key === 'ai_clone'
+                                  ? 'status-badge-danger'
+                                  : key === 'genuine_phone'
+                                  ? 'status-badge-verify'
+                                  : 'status-badge-safe'
+                              }`}
+                              style={{ fontSize: '0.68rem', padding: '2px 8px' }}
+                            >
+                              {item.tag}
+                            </span>
+                          </div>
+                          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 400 }}>
+                            {item.subtitle}
+                          </span>
                         </button>
-                      )}
+                      );
+                    })}
+                  </div>
+
+                  {scanResult?.audio_src && (
+                    <div className="surface-subtle" style={{ padding: '10px 12px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                        <Volume2 size={14} color="var(--brand-primary)" />
+                        <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {scanResult.file_name}
+                        </span>
+                      </div>
+                      <audio controls key={scanResult.audio_src} src={scanResult.audio_src} preload="auto" />
                     </div>
                   )}
 
-                  {scanResult && (() => {
-                    const meta = decisionMeta(scanResult.recommendation);
-                    return (
-                      <>
-                        {/* Decision Banner */}
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px',
+                      padding: '10px 12px',
+                      borderRadius: '12px',
+                      border: '1px dashed var(--brand-primary-border)',
+                      cursor: 'pointer',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                      color: 'var(--brand-primary)',
+                      background: 'var(--brand-primary-soft)',
+                    }}
+                  >
+                    <Upload size={14} />
+                    <span>{customFileName ? `File: ${customFileName}` : 'Upload Custom Audio (.wav, .mp3)'}</span>
+                    <input
+                      type="file"
+                      accept="audio/*"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const nextUrl = URL.createObjectURL(file);
+                          setCustomFile(file);
+                          setCustomFileName(file.name);
+                          setCustomAudioUrl(nextUrl);
+                          setSelectedSample('custom');
+                          void runCallAnalysis('custom', { file, audioUrl: nextUrl });
+                        }
+                      }}
+                    />
+                  </label>
+                </section>
+
+                <section className="surface-card" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '14px' }}>
+                  {/* Live Verdict Banner */}
+                  {scanResult ? (
+                    (() => {
+                      const meta = decisionMeta(scanResult.recommendation);
+                      return (
                         <div
-                          className="surface-card"
+                          className="surface-subtle"
                           style={{
-                            padding: '18px 20px',
+                            padding: '14px 16px',
                             borderLeft: `4px solid ${meta.border}`,
                             display: 'flex',
                             justifyContent: 'space-between',
                             alignItems: 'flex-start',
-                            gap: '16px',
+                            gap: '12px',
                             flexWrap: 'wrap',
                           }}
                         >
-                          <div style={{ flex: 1, minWidth: '240px' }}>
-                            <div style={{ fontSize: '0.72rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)' }}>
-                              Analyst Recommendation · {scanResult.caller_name}
+                          <div style={{ flex: 1, minWidth: '200px' }}>
+                            <div style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)' }}>
+                              Analyst Verdict · {scanResult.caller_name}
                             </div>
-                            <h2 style={{ fontSize: '1.22rem', marginTop: '4px' }}>{meta.headline}</h2>
-                            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                            <div style={{ fontSize: '1.08rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '3px' }}>
+                              {meta.headline}
+                            </div>
+                            <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '3px' }}>
                               {meta.subtext}
                             </p>
                           </div>
-
-                          <span className={`status-badge ${meta.badgeClass}`} style={{ padding: '5px 12px' }}>
+                          <span className={`status-badge ${meta.badgeClass}`}>
                             <span className={`dot ${meta.dotClass}`} />
                             {meta.badgeLabel}
                           </span>
                         </div>
+                      );
+                    })()
+                  ) : (
+                    <div className="surface-subtle" style={{ padding: '14px 16px' }}>
+                      <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)' }}>
+                        2. Transaction Context
+                      </div>
+                      <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                        Configure transaction reference, transfer amount, and beneficiary risk factors below.
+                      </p>
+                    </div>
+                  )}
 
-                        {/* 3-Column KPI Strip */}
-                        <div className="surface-card kpi-strip">
-                          <div className="kpi-cell">
-                            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                              Voice Clone Probability
-                            </div>
-                            <div
-                              className="mono tabular"
-                              style={{
-                                fontSize: '1.55rem',
-                                fontWeight: 600,
-                                marginTop: '4px',
-                                color: scanResult.ai_detector.spoof_prob >= 0.5 ? 'var(--danger-text)' : 'var(--text-primary)',
-                              }}
-                            >
-                              {(scanResult.ai_detector.spoof_prob * 100).toFixed(1)}%
-                            </div>
-                            <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                              Class: {scanResult.ai_detector.generator_family}
-                            </div>
-                          </div>
+                  {scanResult?.line_quality?.warning && (
+                    <div
+                      className="surface-subtle"
+                      style={{
+                        padding: '10px 14px',
+                        background: 'var(--verify-bg)',
+                        borderColor: 'var(--verify-border)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        fontSize: '0.78rem',
+                        color: 'var(--verify-text)',
+                      }}
+                    >
+                      <AlertTriangle size={16} style={{ flexShrink: 0 }} />
+                      <span>
+                        <strong>Channel Guard: </strong>
+                        {scanResult.line_quality.warning}
+                      </span>
+                    </div>
+                  )}
 
-                          <div className="kpi-cell">
-                            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                              Line Confidence (TCS)
-                            </div>
-                            <div
-                              className="mono tabular"
-                              style={{
-                                fontSize: '1.55rem',
-                                fontWeight: 600,
-                                marginTop: '4px',
-                                color: scanResult.line_quality.line_score < 0.5 ? 'var(--verify-text)' : 'var(--text-primary)',
-                              }}
-                            >
-                              {(scanResult.line_quality.line_score * 100).toFixed(1)}%
-                            </div>
-                            <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                              {scanResult.line_quality.codec_desc}
-                            </div>
-                          </div>
+                  {/* Transaction Context Form */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px' }}>
+                    <div>
+                      <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '5px', fontWeight: 600 }}>
+                        Transaction Reference
+                      </label>
+                      <input
+                        type="text"
+                        value={transactionId}
+                        onChange={(e) => setTransactionId(e.target.value)}
+                        className="input-field mono"
+                      />
+                    </div>
 
-                          <div className="kpi-cell">
-                            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                              Coupling Anomaly (BAFV)
-                            </div>
-                            <div
-                              className="mono tabular"
-                              style={{
-                                fontSize: '1.55rem',
-                                fontWeight: 600,
-                                marginTop: '4px',
-                                color: scanResult.throat_physics.anomaly_score >= 0.45 ? 'var(--danger-text)' : 'var(--text-primary)',
-                              }}
-                            >
-                              {(scanResult.throat_physics.anomaly_score * 100).toFixed(1)}%
-                            </div>
-                            <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                              SNR {Number(scanResult.line_quality.snr_db).toFixed(1)} dB · {scanResult.ai_detector.weights_source === 'trained_checkpoint' ? 'Trained Weights' : 'Seed Init'}
-                            </div>
-                          </div>
-                        </div>
-
-                        {scanResult.line_quality.warning && (
-                          <div
-                            className="surface-card"
-                            style={{
-                              padding: '12px 16px',
-                              background: 'var(--verify-bg)',
-                              borderColor: 'var(--verify-border)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '10px',
-                              fontSize: '0.8rem',
-                              color: 'var(--verify-text)',
-                            }}
-                          >
-                            <AlertTriangle size={16} style={{ flexShrink: 0 }} />
-                            <span>
-                              <strong>Channel Guard: </strong>
-                              {scanResult.line_quality.warning}
-                            </span>
-                          </div>
-                        )}
-
-                        {/* PCTA Trajectory Table */}
-                        <div className="surface-card" style={{ overflow: 'hidden' }}>
-                          <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-hairline)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                            <div>
-                              <h3 style={{ fontSize: '0.92rem' }}>Physiological Coupling Diagnostics (PCTA)</h3>
-                              <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                                Measures synchronization across glottal pitch, vocal-tract formants (F1–F3), subglottal energy, and frame phase.
-                              </p>
-                            </div>
-                            <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                              {scanResult.throat_physics.pairs.length} pairs evaluated
-                            </span>
-                          </div>
-
-                          <table className="data-table">
-                            <thead>
-                              <tr>
-                                <th>Trajectory Pair</th>
-                                <th>Status</th>
-                                <th>Observed Finding</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {scanResult.throat_physics.pairs.map((p: any, idx: number) => (
-                                <tr key={idx}>
-                                  <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{p.name}</td>
-                                  <td>
-                                    <span className={`status-badge ${p.isOk ? 'status-badge-safe' : 'status-badge-danger'}`}>
-                                      <span className={`dot ${p.isOk ? 'dot-safe' : 'dot-danger'}`} />
-                                      {p.status}
-                                    </span>
-                                  </td>
-                                  <td className="mono" style={{ fontSize: '0.76rem' }}>{p.desc}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-
-                        {/* Risk Rationale + Actions */}
-                        <div className="surface-subtle" style={{ padding: '12px 16px', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                          <strong style={{ color: 'var(--text-primary)' }}>Fusion Notes: </strong>
-                          {scanResult.throat_physics.explanation}
-                        </div>
-
-                        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                          <button className="btn-secondary" onClick={() => setActiveTab('timeline')}>
-                            <Activity size={15} /> Open Risk Timeline
-                          </button>
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                        <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                          Transfer Amount
+                        </label>
+                        <strong className="mono tabular" style={{ fontSize: '0.86rem', color: 'var(--brand-primary)' }}>
+                          ₹{amountInr.toLocaleString('en-IN')}
+                        </strong>
+                      </div>
+                      <input
+                        type="range"
+                        min="5000"
+                        max="1000000"
+                        step="5000"
+                        value={amountInr}
+                        onChange={(e) => setAmountInr(Number(e.target.value))}
+                      />
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginTop: '8px' }}>
+                        {[15000, 45000, 150000, 500000].map((amt) => (
                           <button
-                            className="btn-primary"
-                            onClick={() => {
-                              setActiveTab('challenge');
-                              void generateSpokenChallenge();
+                            key={amt}
+                            onClick={() => setAmountInr(amt)}
+                            className="btn-secondary tabular"
+                            style={{
+                              padding: '4px 6px',
+                              fontSize: '0.71rem',
+                              background: amountInr === amt ? 'var(--brand-primary-soft)' : 'var(--bg-surface)',
+                              borderColor: amountInr === amt ? 'var(--brand-primary)' : undefined,
+                              color: amountInr === amt ? 'var(--brand-primary)' : undefined,
                             }}
                           >
-                            <Mic size={15} /> Issue Spoken Challenge
+                            {amt >= 100000 ? `₹${amt / 100000}L` : `₹${amt / 1000}k`}
                           </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '10px', borderTop: '1px solid var(--border-hairline)', gap: '12px', flexWrap: 'wrap' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={isNewBeneficiary}
+                        onChange={(e) => setIsNewBeneficiary(e.target.checked)}
+                        style={{ width: '16px', height: '16px', accentColor: 'var(--brand-primary)' }}
+                      />
+                      <div>
+                        <span style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', color: 'var(--text-primary)' }}>
+                          First-Time Beneficiary
+                        </span>
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                          Payee added within last 24 hours
+                        </span>
+                      </div>
+                    </label>
+
+                    <button
+                      className="btn-primary"
+                      disabled={isAnalyzing}
+                      onClick={() => void runCallAnalysis(selectedSample)}
+                    >
+                      <RefreshCw size={14} className={isAnalyzing ? 'animate-spin' : ''} />
+                      <span>{isAnalyzing ? 'Evaluating...' : 'Evaluate Risk'}</span>
+                    </button>
+                  </div>
+                </section>
+              </div>
+
+              {/* Row 3: 3-Card Bento Visual Analytics (Lollipop, Donut, Segmented Bars) */}
+              <div className="bento-charts-3">
+                <WindowLollipopCard
+                  timelineData={timelineData}
+                  spoofProb={scanResult?.ai_detector?.spoof_prob}
+                  onOpenTimeline={() => setActiveTab('timeline')}
+                />
+                <SignalDonutCard
+                  humanProb={scanResult?.ai_detector?.human_prob}
+                  spoofProb={scanResult?.ai_detector?.spoof_prob}
+                  anomalyScore={scanResult?.throat_physics?.anomaly_score}
+                  onInspectDetails={() => setActiveTab('science')}
+                />
+                <SegmentedBarsCard
+                  timelineData={timelineData}
+                  amountInr={amountInr}
+                  onOpenTimeline={() => setActiveTab('timeline')}
+                />
+              </div>
+
+              {/* Row 4: Bottom Split — PCTA Table (Left) + AI Insight Card (Right) */}
+              <div className="bento-bottom-split">
+                <div className="surface-card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                  <div>
+                    <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-hairline)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <span className="kpi-icon-badge" style={{ background: 'var(--brand-primary-soft)', color: 'var(--brand-primary)' }}>
+                          <Waves size={15} />
+                        </span>
+                        <div>
+                          <h3 style={{ fontSize: '0.94rem' }}>Physiological Coupling Diagnostics (PCTA)</h3>
+                          <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                            Glottal pitch, formants (F1–F3), subglottal energy & frame phase alignment
+                          </p>
                         </div>
-                      </>
-                    );
-                  })()}
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button
+                          className="btn-secondary"
+                          style={{ padding: '5px 12px', fontSize: '0.75rem' }}
+                          onClick={() => setPctaSortAsc((prev) => !prev)}
+                        >
+                          <span>Sort</span>
+                          <ArrowDownUp size={13} />
+                        </button>
+                        <button
+                          className="btn-secondary"
+                          style={{
+                            padding: '5px 12px',
+                            fontSize: '0.75rem',
+                            background: pctaFilter === 'deviations' ? 'var(--brand-primary-soft)' : undefined,
+                            borderColor: pctaFilter === 'deviations' ? 'var(--brand-primary)' : undefined,
+                            color: pctaFilter === 'deviations' ? 'var(--brand-primary)' : undefined,
+                          }}
+                          onClick={() => setPctaFilter((prev) => (prev === 'all' ? 'deviations' : 'all'))}
+                        >
+                          <span>{pctaFilter === 'deviations' ? 'Deviations Only' : 'Filter'}</span>
+                          <Filter size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Trajectory Pair</th>
+                          <th>Observed Finding</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {displayedPctaPairs.map((p: any, idx: number) => (
+                          <tr key={idx}>
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <span
+                                  style={{
+                                    width: '26px',
+                                    height: '26px',
+                                    borderRadius: '8px',
+                                    background: p.isOk ? 'var(--safe-bg)' : 'var(--danger-bg)',
+                                    color: p.isOk ? 'var(--safe-text)' : 'var(--danger-text)',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontWeight: 700,
+                                    fontSize: '0.7rem',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {p.isOk ? '✓' : '!'}
+                                </span>
+                                <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{p.name}</span>
+                              </div>
+                            </td>
+                            <td className="mono" style={{ fontSize: '0.75rem' }}>{p.desc}</td>
+                            <td>
+                              <span className={`status-badge ${p.isOk ? 'status-badge-safe' : 'status-badge-danger'}`}>
+                                <span className={`dot ${p.isOk ? 'dot-safe' : 'dot-danger'}`} />
+                                {p.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                        {displayedPctaPairs.length === 0 && (
+                          <tr>
+                            <td colSpan={3} style={{ color: 'var(--text-muted)', padding: '20px 16px' }}>
+                              {scanResult
+                                ? 'No trajectory pairs match the current filter or search query.'
+                                : 'Trajectory diagnostics will appear once the audio scan completes.'}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {scanResult && (
+                    <div
+                      style={{
+                        padding: '12px 18px',
+                        borderTop: '1px solid var(--border-hairline)',
+                        background: 'var(--bg-subtle)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '10px',
+                        flexWrap: 'wrap',
+                        fontSize: '0.76rem',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <span>
+                        <strong style={{ color: 'var(--text-primary)' }}>Fusion Notes: </strong>
+                        {scanResult.throat_physics.explanation}
+                      </span>
+                      <button
+                        className="btn-secondary"
+                        style={{ padding: '5px 12px', fontSize: '0.74rem' }}
+                        onClick={() => setActiveTab('timeline')}
+                      >
+                        <Activity size={13} /> Full Timeline
+                      </button>
+                    </div>
+                  )}
                 </div>
+
+                <AiInsightCard
+                  recommendation={scanResult?.recommendation}
+                  explanation={scanResult?.throat_physics?.explanation}
+                  callerName={scanResult?.caller_name}
+                  isAnalyzing={isAnalyzing}
+                  onQuickPreset={(preset) => {
+                    setSelectedSample(preset);
+                    void runCallAnalysis(preset);
+                  }}
+                  onOpenChallenge={() => {
+                    setActiveTab('challenge');
+                    void generateSpokenChallenge();
+                  }}
+                  onSubmitTxnOrCommand={handleAiQuickCommand}
+                />
               </div>
             </div>
           )}
@@ -1337,22 +1743,27 @@ export const App: React.FC = () => {
           {/* ===================================================================== */}
           {activeTab === 'timeline' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              <div>
-                <h1 style={{ fontSize: '1.25rem' }}>Windowed Call Risk Timeline</h1>
-                <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                  Sliding 2.0-second analysis windows stepped every 0.5 seconds with exponential temporal smoothing.
-                </p>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '12px' }}>
+                <div>
+                  <h1 style={{ fontSize: '1.5rem' }}>Windowed Call Risk Timeline</h1>
+                  <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                    Sliding 2.0-second analysis windows stepped every 0.5 seconds with exponential temporal smoothing.
+                  </p>
+                </div>
+                <button className="btn-charcoal" onClick={() => setActiveTab('inspector')}>
+                  Back to Dashboard
+                </button>
               </div>
 
-              <div className="surface-card" style={{ padding: '20px' }}>
+              <div className="surface-card" style={{ padding: '22px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
-                  <h2 style={{ fontSize: '0.94rem' }}>Risk Trajectory Over Call Duration</h2>
+                  <h2 style={{ fontSize: '0.96rem' }}>Risk Trajectory Over Call Duration</h2>
                   <div style={{ display: 'flex', gap: '16px', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ width: '10px', height: '2px', background: '#2563eb', display: 'inline-block' }} /> Instantaneous Risk
+                      <span style={{ width: '12px', height: '3px', borderRadius: '2px', background: '#6338f5', display: 'inline-block' }} /> Instantaneous Risk
                     </span>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ width: '10px', height: '2px', background: '#dc2626', display: 'inline-block' }} /> Smoothed Risk (λ = 0.6)
+                      <span style={{ width: '12px', height: '3px', borderRadius: '2px', background: '#ef4444', display: 'inline-block' }} /> Smoothed Risk (λ = 0.6)
                     </span>
                   </div>
                 </div>
@@ -1362,54 +1773,54 @@ export const App: React.FC = () => {
                     <AreaChart data={timelineData} margin={{ top: 10, right: 24, left: 0, bottom: 0 }}>
                       <defs>
                         <linearGradient id="fillSmoothed" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#dc2626" stopOpacity={0.14} />
-                          <stop offset="95%" stopColor="#dc2626" stopOpacity={0.0} />
+                          <stop offset="5%" stopColor="#ef4444" stopOpacity={0.18} />
+                          <stop offset="95%" stopColor="#ef4444" stopOpacity={0.0} />
                         </linearGradient>
                         <linearGradient id="fillInstant" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#2563eb" stopOpacity={0.1} />
-                          <stop offset="95%" stopColor="#2563eb" stopOpacity={0.0} />
+                          <stop offset="5%" stopColor="#6338f5" stopOpacity={0.22} />
+                          <stop offset="95%" stopColor="#6338f5" stopOpacity={0.0} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#252932' : '#e4e7ec'} />
+                      <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#252838' : '#eceef5'} />
                       <XAxis
                         dataKey="start_time_seconds"
-                        stroke={isDark ? '#707887' : '#667085'}
+                        stroke={isDark ? '#757c92' : '#8c92a4'}
                         fontSize={12}
                         tickFormatter={(v) => `${Number(v).toFixed(1)}s`}
                       />
-                      <YAxis domain={[0, 1]} stroke={isDark ? '#707887' : '#667085'} fontSize={12} />
+                      <YAxis domain={[0, 1]} stroke={isDark ? '#757c92' : '#8c92a4'} fontSize={12} />
                       <Tooltip
                         contentStyle={{
-                          backgroundColor: isDark ? '#14161a' : '#ffffff',
-                          borderColor: isDark ? '#323743' : '#d0d5dd',
-                          borderRadius: '6px',
+                          backgroundColor: isDark ? '#161822' : '#ffffff',
+                          borderColor: isDark ? '#32364a' : '#dde1ee',
+                          borderRadius: '12px',
                           fontSize: '0.78rem',
-                          color: isDark ? '#eceef2' : '#101828',
-                          boxShadow: isDark ? '0 4px 12px rgba(0,0,0,0.4)' : '0 4px 12px rgba(16,24,40,0.08)',
+                          color: isDark ? '#f1f2f7' : '#14151a',
+                          boxShadow: isDark ? '0 8px 24px rgba(0,0,0,0.4)' : '0 8px 24px rgba(20,21,26,0.08)',
                         }}
                       />
                       <ReferenceLine
                         y={0.35}
-                        stroke={isDark ? '#10b981' : '#059669'}
+                        stroke="#22c55e"
                         strokeDasharray="4 4"
-                        label={{ value: 'Verify Threshold (0.35)', fill: isDark ? '#6ee7b7' : '#065f46', fontSize: 11 }}
+                        label={{ value: 'Verify Threshold (0.35)', fill: isDark ? '#4ade80' : '#15803d', fontSize: 11 }}
                       />
                       <ReferenceLine
                         y={0.75}
-                        stroke={isDark ? '#ef4444' : '#dc2626'}
+                        stroke="#ef4444"
                         strokeDasharray="4 4"
-                        label={{ value: 'Hold Threshold (0.75)', fill: isDark ? '#fca5a5' : '#991b1b', fontSize: 11 }}
+                        label={{ value: 'Hold Threshold (0.75)', fill: isDark ? '#f87171' : '#dc2626', fontSize: 11 }}
                       />
-                      <Area type="monotone" dataKey="instantaneous_risk" stroke={isDark ? '#60a5fa' : '#2563eb'} strokeWidth={1.75} fill="url(#fillInstant)" />
-                      <Area type="monotone" dataKey="smoothed_risk" stroke={isDark ? '#f87171' : '#dc2626'} strokeWidth={2.25} fill="url(#fillSmoothed)" />
+                      <Area type="monotone" dataKey="instantaneous_risk" stroke={isDark ? '#8b6eff' : '#6338f5'} strokeWidth={2} fill="url(#fillInstant)" />
+                      <Area type="monotone" dataKey="smoothed_risk" stroke={isDark ? '#f87171' : '#ef4444'} strokeWidth={2.5} fill="url(#fillSmoothed)" />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
               </div>
 
               <div className="surface-card" style={{ overflow: 'hidden' }}>
-                <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-hairline)' }}>
-                  <h3 style={{ fontSize: '0.92rem' }}>Per-Window Breakdown</h3>
+                <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-hairline)' }}>
+                  <h3 style={{ fontSize: '0.94rem' }}>Per-Window Breakdown</h3>
                 </div>
                 <table className="data-table">
                   <thead>
@@ -1425,7 +1836,7 @@ export const App: React.FC = () => {
                   <tbody>
                     {timelineData.map((w) => (
                       <tr key={w.window_index}>
-                        <td className="mono tabular" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                        <td className="mono tabular" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                           #{w.window_index + 1}
                         </td>
                         <td className="mono tabular">
@@ -1433,7 +1844,7 @@ export const App: React.FC = () => {
                         </td>
                         <td className="mono tabular">{(w.speech_ratio * 100).toFixed(0)}%</td>
                         <td className="mono tabular">{(w.baseline_spoof_probability * 100).toFixed(1)}%</td>
-                        <td className="mono tabular" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                        <td className="mono tabular" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                           {(w.smoothed_risk * 100).toFixed(1)}%
                         </td>
                         <td>
@@ -1454,7 +1865,7 @@ export const App: React.FC = () => {
                     {timelineData.length === 0 && (
                       <tr>
                         <td colSpan={6} style={{ color: 'var(--text-muted)' }}>
-                          No window timeline data available yet. Run an audio scan in Call Inspector first.
+                          No window timeline data available yet. Run an audio scan in Dashboard first.
                         </td>
                       </tr>
                     )}
@@ -1470,15 +1881,15 @@ export const App: React.FC = () => {
           {activeTab === 'challenge' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
               <div>
-                <h1 style={{ fontSize: '1.25rem' }}>Transaction-Bound Spoken Challenge (TB-PC)</h1>
+                <h1 style={{ fontSize: '1.5rem' }}>Transaction-Bound Spoken Challenge (TB-PC)</h1>
                 <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                   Derives an ephemeral HMAC-SHA256 phrase tied to the transaction ID and amount to expose replay bots and synthesis delay.
                 </p>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px' }}>
-                <div className="surface-card" style={{ padding: '20px' }}>
-                  <h2 style={{ fontSize: '0.96rem', marginBottom: '6px' }}>1. Generate Ephemeral Challenge</h2>
+                <div className="surface-card" style={{ padding: '22px' }}>
+                  <h2 style={{ fontSize: '0.98rem', marginBottom: '6px' }}>1. Generate Ephemeral Challenge</h2>
                   <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '16px' }}>
                     Valid for 60 seconds with a single-use nonce bound to <span className="mono">{transactionId}</span> (₹{amountInr.toLocaleString('en-IN')}).
                   </p>
@@ -1511,25 +1922,25 @@ export const App: React.FC = () => {
 
                   {challengeData && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                      <div className="surface-subtle" style={{ padding: '12px 14px' }}>
+                      <div className="surface-subtle" style={{ padding: '14px 16px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                          <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                             Nonce & Expected Digits
                           </span>
                           <span className="status-badge status-badge-verify tabular">
                             <Clock size={12} /> {challengeSecondsLeft}s remaining
                           </span>
                         </div>
-                        <div className="mono tabular" style={{ fontSize: '1.25rem', fontWeight: 600, marginTop: '6px', color: 'var(--text-primary)' }}>
+                        <div className="mono tabular" style={{ fontSize: '1.35rem', fontWeight: 700, marginTop: '6px', color: 'var(--brand-primary)' }}>
                           {challengeData.nonce} · {challengeData.expected_digits}
                         </div>
                       </div>
 
-                      <div className="surface-subtle" style={{ padding: '14px' }}>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
+                      <div className="surface-subtle" style={{ padding: '14px 16px', background: 'var(--brand-primary-soft)', borderColor: 'var(--brand-primary-border)' }}>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--brand-primary)', textTransform: 'uppercase', fontWeight: 700 }}>
                           Prompt to Read to Caller
                         </div>
-                        <div style={{ fontSize: '0.96rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '6px' }}>
+                        <div style={{ fontSize: '0.98rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '6px' }}>
                           “{challengeData.prompt_phrase}”
                         </div>
                       </div>
@@ -1537,14 +1948,13 @@ export const App: React.FC = () => {
                   )}
                 </div>
 
-                <div className="surface-card" style={{ padding: '20px' }}>
-                  <h2 style={{ fontSize: '0.96rem', marginBottom: '6px' }}>2. Verify Caller Response (Live Mic or Simulation)</h2>
+                <div className="surface-card" style={{ padding: '22px' }}>
+                  <h2 style={{ fontSize: '0.98rem', marginBottom: '6px' }}>2. Verify Caller Response (Live Mic or Simulation)</h2>
                   <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '14px' }}>
                     Record a live voice response into the microphone (sent to <span className="mono">/api/challenge/verify</span>) or test preset cadence scenarios below.
                   </p>
 
-                  {/* Live Microphone Verification */}
-                  <div className="surface-subtle" style={{ padding: '12px', marginBottom: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div className="surface-subtle" style={{ padding: '14px', marginBottom: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <strong style={{ fontSize: '0.82rem', color: 'var(--text-primary)' }}>
                         Live Microphone Capture
@@ -1579,7 +1989,7 @@ export const App: React.FC = () => {
                       ) : (
                         <button
                           className="btn-danger-outline"
-                          style={{ flex: 1, padding: '8px 14px', fontSize: '0.84rem' }}
+                          style={{ flex: 1, padding: '9px 14px', fontSize: '0.84rem' }}
                           onClick={() => void stopAndVerifyChallengeMic()}
                         >
                           Stop & Verify Response
@@ -1588,7 +1998,7 @@ export const App: React.FC = () => {
                     </div>
                   </div>
 
-                  <div style={{ fontSize: '0.72rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: '8px' }}>
                     Or Simulate Cadence Scenarios
                   </div>
 
@@ -1641,7 +2051,7 @@ export const App: React.FC = () => {
                       className="surface-subtle"
                       style={{
                         padding: '16px',
-                        borderLeft: `4px solid ${challengeEvaluation.is_safe ? '#059669' : '#dc2626'}`,
+                        borderLeft: `4px solid ${challengeEvaluation.is_safe ? '#22c55e' : '#ef4444'}`,
                         background: challengeEvaluation.is_safe ? 'var(--safe-bg)' : 'var(--danger-bg)',
                       }}
                     >
@@ -1649,7 +2059,7 @@ export const App: React.FC = () => {
                         <span className={`status-badge ${challengeEvaluation.is_safe ? 'status-badge-safe' : 'status-badge-danger'}`}>
                           {challengeEvaluation.verdict}
                         </span>
-                        <span className="mono" style={{ fontSize: '0.78rem', color: 'var(--text-primary)', fontWeight: 600 }}>
+                        <span className="mono" style={{ fontSize: '0.78rem', color: 'var(--text-primary)', fontWeight: 700 }}>
                           {challengeEvaluation.latency_diagnosis}
                         </span>
                       </div>
@@ -1673,13 +2083,13 @@ export const App: React.FC = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '12px' }}>
                 <div>
-                  <h1 style={{ fontSize: '1.25rem' }}>Tamper-Evident Audit Ledger</h1>
+                  <h1 style={{ fontSize: '1.5rem' }}>Tamper-Evident Audit Ledger</h1>
                   <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                     SHA-256 hash-chained decision records maintained by Spring Boot. Only acoustic metadata is logged—never raw audio.
                   </p>
                 </div>
-                <span className="status-badge status-badge-safe tabular">
-                  <CheckCircle2 size={13} /> {auditRecords.length} Blocks Anchored
+                <span className="status-badge status-badge-purple tabular">
+                  <CheckCircle2 size={14} /> {auditRecords.length} Blocks Anchored
                 </span>
               </div>
 
@@ -1696,13 +2106,13 @@ export const App: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {auditRecords.map((r, i) => (
+                    {displayedAuditRecords.map((r, i) => (
                       <tr key={r.record_id} style={{ opacity: r.deleted ? 0.65 : 1 }}>
-                        <td className="mono tabular" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                        <td className="mono tabular" style={{ fontWeight: 700, color: 'var(--brand-primary)' }}>
                           #{i + 1}
                         </td>
                         <td>
-                          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{r.event_type}</div>
+                          <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{r.event_type}</div>
                           <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                             {r.transaction_id} · {r.record_id.slice(0, 12)}
                           </div>
@@ -1748,10 +2158,12 @@ export const App: React.FC = () => {
                         </td>
                       </tr>
                     ))}
-                    {auditRecords.length === 0 && (
+                    {displayedAuditRecords.length === 0 && (
                       <tr>
                         <td colSpan={6} style={{ color: 'var(--text-muted)' }}>
-                          No audit blocks loaded. Verify Spring Boot is running on port 5000.
+                          {auditRecords.length === 0
+                            ? 'No audit blocks loaded. Verify Spring Boot is running on port 5000.'
+                            : 'No audit records match your search query.'}
                         </td>
                       </tr>
                     )}
@@ -1767,7 +2179,7 @@ export const App: React.FC = () => {
           {activeTab === 'guide' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
               <div>
-                <h1 style={{ fontSize: '1.25rem' }}>Verification Scenarios</h1>
+                <h1 style={{ fontSize: '1.5rem' }}>Verification Scenarios</h1>
                 <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                   One-click end-to-end demonstrations across clean voice, narrowband telephony, vishing attack, spoken challenge, and data purge.
                 </p>
@@ -1802,7 +2214,7 @@ export const App: React.FC = () => {
                   {
                     idx: 4,
                     badge: 'STEP-UP',
-                    badgeClass: 'status-badge-neutral',
+                    badgeClass: 'status-badge-purple',
                     title: 'HMAC-SHA256 Spoken Challenge',
                     desc: 'Issue an ephemeral 4-digit phrase and inspect human vs. TTS synthesis latency.',
                     expected: 'Live 60s countdown + timing cadence evaluation.',
@@ -1816,17 +2228,17 @@ export const App: React.FC = () => {
                     expected: 'Metadata replaced with purge notice; chain hashes preserved.',
                   },
                 ].map((s) => (
-                  <div key={s.idx} className="surface-card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '14px' }}>
+                  <div key={s.idx} className="surface-card" style={{ padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '16px' }}>
                     <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                        <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--brand-primary)', fontWeight: 700 }}>
                           SCENARIO 0{s.idx}
                         </span>
                         <span className={`status-badge ${s.badgeClass}`}>{s.badge}</span>
                       </div>
-                      <h3 style={{ fontSize: '0.96rem' }}>{s.title}</h3>
+                      <h3 style={{ fontSize: '0.98rem' }}>{s.title}</h3>
                       <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '6px' }}>{s.desc}</p>
-                      <div className="surface-subtle" style={{ padding: '9px 11px', marginTop: '10px', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                      <div className="surface-subtle" style={{ padding: '10px 12px', marginTop: '12px', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
                         <strong style={{ color: 'var(--text-primary)' }}>Expected: </strong>
                         {s.expected}
                       </div>
@@ -1852,15 +2264,15 @@ export const App: React.FC = () => {
           {activeTab === 'science' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
               <div>
-                <h1 style={{ fontSize: '1.25rem' }}>System Methodology & Governance</h1>
+                <h1 style={{ fontSize: '1.5rem' }}>System Methodology & Governance</h1>
                 <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                   Technical architecture combining physiological speech coupling, transaction risk fusion, and privacy-preserving audit trails.
                 </p>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px' }}>
-                <div className="surface-card" style={{ padding: '20px' }}>
-                  <h2 style={{ fontSize: '0.98rem', marginBottom: '12px' }}>Physiological Coupled-Trajectory Analysis</h2>
+                <div className="surface-card" style={{ padding: '22px' }}>
+                  <h2 style={{ fontSize: '1rem', marginBottom: '12px' }}>Physiological Coupled-Trajectory Analysis</h2>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
                     <p>
                       <strong style={{ color: 'var(--text-primary)' }}>1. Coupled Speech Mechanics:</strong> Human phonation couples subglottal airflow, vocal-fold micro-jitter, and continuous vocal-tract resonances (F1–F3).
@@ -1874,8 +2286,8 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="surface-card" style={{ padding: '20px' }}>
-                  <h2 style={{ fontSize: '0.98rem', marginBottom: '12px' }}>Advisory Policy & Privacy Guarantees</h2>
+                <div className="surface-card" style={{ padding: '22px' }}>
+                  <h2 style={{ fontSize: '1rem', marginBottom: '12px' }}>Advisory Policy & Privacy Guarantees</h2>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
                     <p>
                       <strong style={{ color: 'var(--text-primary)' }}>Human-in-the-Loop Decisions:</strong> Outputs (<span className="mono">ALLOW</span>, <span className="mono">VERIFY</span>, <span className="mono">HOLD_FOR_REVIEW</span>) are probabilistic analyst signals, never autonomous account locks.
