@@ -1,0 +1,38 @@
+{
+  "weights_source": "trained_checkpoint",
+  "calibration_loaded": true,
+  "clean_wideband": {
+    "samples_evaluated": 800,
+    "bonafide_count": 400,
+    "spoof_count": 400,
+    "eer": 0.0525,
+    "min_tdcf": 0.1052,
+    "roc_auc": 0.9828,
+    "accuracy_at_0_5": 0.9513,
+    "frr_at_0_5": 0.0575,
+    "far_at_0_5": 0.04,
+    "avg_latency_ms": 161.1,
+    "bonafide_raw_hold_rate": 0.03,
+    "bonafide_drfe_hold_rate": 0.1175,
+    "low_confidence_guard_activations": 1
+  },
+  "telephony_8khz": {
+    "samples_evaluated": 800,
+    "bonafide_count": 400,
+    "spoof_count": 400,
+    "eer": 0.4225,
+    "min_tdcf": 0.7563,
+    "roc_auc": 0.5801,
+    "accuracy_at_0_5": 0.5275,
+    "frr_at_0_5": 0.8825,
+    "far_at_0_5": 0.0625,
+    "avg_latency_ms": 184.07,
+    "bonafide_raw_hold_rate": 0.035,
+    "bonafide_drfe_hold_rate": 0.255,
+    "low_confidence_guard_activations": 147
+  },
+  "logo_open_set": {
+    "evaluated": false,
+    "reason": "No --spoof-root directory provided."
+  }
+}

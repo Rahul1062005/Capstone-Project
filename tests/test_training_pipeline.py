@@ -118,3 +118,13 @@ def test_manifold_calibration_and_autoloading(tmp_path: Path) -> None:
     ogd = OpenSetGeneratorDetector(calibration_path=cal_path)
     assert ogd.calibration_loaded is True
     assert "MockVocoder" in ogd.known_generators
+
+
+def test_lagged_cross_correlation_not_pinned_at_one() -> None:
+    """Ensure compute_lagged_cross_correlation does not get stuck at initial -1.0 sentinel."""
+    extractor = BiomechanicalFeatureExtractor(calibration_path="__none__")
+    t = np.linspace(0.0, 1.0, 100, endpoint=False)
+    seq_a = np.sin(2.0 * np.pi * 3.0 * t)
+    seq_b = np.sin(2.0 * np.pi * 7.0 * t)
+    corr, _ = extractor.compute_lagged_cross_correlation(seq_a, seq_b)
+    assert abs(corr) < 0.5

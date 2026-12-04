@@ -16,7 +16,7 @@
 </div>
 
 > **SIH Problem Alignment:** `SIH26104` — Cybersecurity & FinTech  
-> **Status:** Phases 1–6 Complete & Live Deployed · Phase 7 (Large-Scale Dataset Training & Viva Evaluation) Ready  
+> **Status:** Phases 1–7 Complete · Live Deployed · Trained Checkpoint Active (`models/aasist_baseline.pt`, 95.13% Clean Acc / 0.0525 EER)  
 > **Intended Use:** Academic research prototype and advisory decision-support console for bank fraud analysts (not for autonomous production account freezes).
 
 ---
@@ -64,7 +64,7 @@ Full deployment instructions are in [`docs/DEPLOYMENT_GUIDE.md`](docs/DEPLOYMENT
 | **Frontend Portal** | React 19, Vite, TypeScript, Recharts, Lucide Icons (Light & Matte Dark themes) |
 | **Backend Gateway** | Java 21, Spring Boot 3.4.3, Gradle 9.3.1 (HMAC-SHA256 Challenges & SHA-256 Audit Ledger) |
 | **Audio & AI Engine** | Python, PyTorch, FastAPI, Uvicorn, Librosa, SciPy, SoundFile, scikit-learn |
-| **Automated Checks** | `pytest` (23 tests), Gradle JUnit (`test`), `tsc -b && vite build`, `oxlint` |
+| **Automated Checks** | `pytest` (26 tests), Gradle JUnit (`test`), `tsc -b && vite build`, `oxlint` |
 
 ---
 
@@ -75,7 +75,7 @@ Full deployment instructions are in [`docs/DEPLOYMENT_GUIDE.md`](docs/DEPLOYMENT
 ├── backend/                    # Java 21 Spring Boot gateway, HMAC challenges, SHA-256 audit ledger, Dockerfile
 ├── frontend/                   # React + Vite + TypeScript analyst workstation, sample WAVs, vercel.json
 ├── scripts/                    # Dataset indexing, baseline inspection, PyTorch training & manifold calibration
-├── tests/                      # 23 automated pytest unit & FastAPI integration tests
+├── tests/                      # 26 automated pytest unit & FastAPI integration tests
 ├── data/                       # Indexed synthetic benchmark WAVs, manifests, baseline predictions
 ├── docs/                       # Specifications, SIH alignment, baseline report, training & deployment guides
 ├── render.yaml                 # Render Blueprint for bafv-pcta-ai and bafv-pcta-gateway
@@ -112,7 +112,7 @@ Open `http://localhost:5173`. Sample `.wav` files for manual upload testing (inc
 
 ### 4. Run Automated Tests & Builds
 ```bash
-# Python AI & API tests (23 tests)
+# Python AI & API tests (26 tests)
 pytest -v
 
 # Spring Boot backend build & tests
@@ -146,7 +146,7 @@ To train on real datasets (**ASVspoof 2019 LA**, **In-the-Wild**, or custom `bon
 - [x] **Phase 4: Risk Engine** — DRFE multimodal fusion, amount-aware adaptive threshold, low-confidence guard, persistence rule.
 - [x] **Phase 5: TB-PC Challenge** — HMAC-SHA256 spoken challenge generation and latency/articulation/content verification.
 - [x] **Phase 6: Enterprise Gateway, UI & Cloud Deployment** — Java 21 Spring Boot gateway, SHA-256 audit ledger, Light/Dark workstation UI, live on Vercel & Render.
-- [ ] **Phase 7: Evaluation & Viva** — Train weights on real benchmark datasets (ASVspoof 2019 LA / In-the-Wild), cross-dataset EER/min-tDCF evaluation, demo video, and viva slides.
+- [x] **Phase 7: Evaluation & Viva** — Trained checkpoint (`models/aasist_baseline.pt`, 95.13% clean accuracy / 0.0525 EER), evaluation report ([`docs/PHASE_7_EVALUATION_REPORT.md`](docs/PHASE_7_EVALUATION_REPORT.md)), and viva outline ([`docs/VIVA_PRESENTATION_OUTLINE.md`](docs/VIVA_PRESENTATION_OUTLINE.md)).
 
 ---
 

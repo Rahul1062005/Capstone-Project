@@ -302,7 +302,7 @@ class BiomechanicalFeatureExtractor:
         norm_a = (seq_a - np.mean(seq_a)) / std_a
         norm_b = (seq_b - np.mean(seq_b)) / std_b
 
-        best_corr = -1.0
+        best_corr = 0.0
         best_lag = 0
         for lag in range(-max_lags, max_lags + 1):
             if lag < 0:

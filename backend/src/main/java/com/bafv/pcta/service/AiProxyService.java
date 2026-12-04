@@ -3,6 +3,7 @@ package com.bafv.pcta.service;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.*;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -17,7 +18,20 @@ public class AiProxyService {
     @Value("${python.ai.url:http://127.0.0.1:8000}")
     private String pythonAiUrl;
 
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate;
+    private final RestTemplate healthRestTemplate;
+
+    public AiProxyService() {
+        SimpleClientHttpRequestFactory mainFactory = new SimpleClientHttpRequestFactory();
+        mainFactory.setConnectTimeout(5000);
+        mainFactory.setReadTimeout(45000);
+        this.restTemplate = new RestTemplate(mainFactory);
+
+        SimpleClientHttpRequestFactory healthFactory = new SimpleClientHttpRequestFactory();
+        healthFactory.setConnectTimeout(1500);
+        healthFactory.setReadTimeout(2500);
+        this.healthRestTemplate = new RestTemplate(healthFactory);
+    }
 
     private String baseAiUrl() {
         String url = pythonAiUrl != null ? pythonAiUrl.trim() : "http://127.0.0.1:8000";
@@ -27,6 +41,22 @@ public class AiProxyService {
         return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> checkAiHealth() {
+        try {
+            ResponseEntity<Map> response = healthRestTemplate.getForEntity(baseAiUrl() + "/health", Map.class);
+            return response.getBody();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public boolean pingAiHealth() {
+        Map<String, Object> body = checkAiHealth();
+        return body != null && "healthy".equals(body.get("status"));
+    }
+
+    @SuppressWarnings("unchecked")
     public Map<String, Object> analyzeAudio(MultipartFile file) throws Exception {
         String url = baseAiUrl() + "/api/v1/detect/file";
 
@@ -48,6 +78,7 @@ public class AiProxyService {
         return response.getBody();
     }
 
+    @SuppressWarnings("unchecked")
     public Map<String, Object> evaluateRisk(Map<String, Object> payload) {
         String url = baseAiUrl() + "/api/v1/risk/evaluate";
 
@@ -59,6 +90,7 @@ public class AiProxyService {
         return response.getBody();
     }
 
+    @SuppressWarnings("unchecked")
     public Map<String, Object> verifyChallenge(Map<String, Object> payload) {
         String url = baseAiUrl() + "/api/v1/tbpc/verify";
 
@@ -68,14 +100,5 @@ public class AiProxyService {
         HttpEntity<Map<String, Object>> requestEntity = new HttpEntity<>(payload, headers);
         ResponseEntity<Map> response = restTemplate.postForEntity(url, requestEntity, Map.class);
         return response.getBody();
-    }
-
-    public boolean pingAiHealth() {
-        try {
-            ResponseEntity<Map> response = restTemplate.getForEntity(baseAiUrl() + "/health", Map.class);
-            return response.getStatusCode().is2xxSuccessful();
-        } catch (Exception e) {
-            return false;
-        }
     }
 }

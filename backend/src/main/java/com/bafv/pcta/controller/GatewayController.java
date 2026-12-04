@@ -48,13 +48,18 @@ public class GatewayController {
 
     @GetMapping("/health")
     public Map<String, Object> health() {
-        return Map.of(
-                "status", "healthy",
-                "service", "bafv-pcta-spring-gateway",
-                "framework", "Spring Boot 3.4.3 (Java 21)",
-                "timestamp", Instant.now().toString(),
-                "audit_chain_length", auditService.getAllRecords().size()
-        );
+        Map<String, Object> aiHealth = aiProxyService.checkAiHealth();
+        Map<String, Object> result = new HashMap<>();
+        result.put("status", "healthy");
+        result.put("service", "bafv-pcta-spring-gateway");
+        result.put("framework", "Spring Boot 3.4.3 (Java 21)");
+        result.put("timestamp", Instant.now().toString());
+        result.put("audit_chain_length", auditService.getAllRecords().size());
+        result.put("ai_service_online", aiHealth != null && "healthy".equals(aiHealth.get("status")));
+        if (aiHealth != null) {
+            result.put("ai_service", aiHealth);
+        }
+        return result;
     }
 
     @GetMapping("/api/warmup")

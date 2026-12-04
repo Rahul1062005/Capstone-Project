@@ -53,6 +53,7 @@ data/processed/*.wav
 data/processed/*.flac
 data/processed/*.mp3
 models/*.pt
+!models/aasist_baseline.pt
 models/*.pth
 models/checkpoints/*.pt
 models/checkpoints/*.pth
